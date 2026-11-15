@@ -1348,7 +1348,16 @@ async function loadInitialData() {
         const productsCol = collection(db, "artifacts", appId, "public", "data", "products");
         const snap = await getDocs(productsCol);
         if (!snap.empty) {
-            productsCatalog = snap.docs.map(function (d) { return Object.assign({}, d.data(), { id: d.id }); });
+            // Fotos e modelos vêm do código (o painel não edita fotos); preço, status e estoque vêm do banco
+            productsCatalog = snap.docs.map(function (d) {
+                const p = Object.assign({}, d.data(), { id: d.id });
+                const def = DEFAULT_PRODUCTS.find(function (x) { return x.id === d.id; });
+                if (def) {
+                    p.images = def.images;
+                    if (def.variants) p.variants = def.variants;
+                }
+                return p;
+            });
             refreshCartPrices();
             updateCartUI();
             renderProducts();
