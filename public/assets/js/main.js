@@ -149,12 +149,12 @@ const DEFAULT_PRODUCTS = [
         name: "Camisa de Jogo",
         price: 64.90,
         images: [
-            "assets/img/camisa-jogo-modelos.jpg",
-            "assets/img/camisa-jogo-linha-frente-10.webp",
-            "assets/img/camisa-jogo-goleiro-frente.webp",
-            "assets/img/camisa-jogo-linha-frente-99.webp",
-            "assets/img/camisa-jogo-linha-costas.webp",
-            "assets/img/camisa-jogo-goleiro-costas.webp"
+            "assets/img/camisa-jogo-1-modelos.webp",
+            "assets/img/camisa-jogo-2-linha-10.webp",
+            "assets/img/camisa-jogo-3-linha-99.webp",
+            "assets/img/camisa-jogo-4-linha-costas.webp",
+            "assets/img/camisa-jogo-5-goleiro-frente.webp",
+            "assets/img/camisa-jogo-6-goleiro-costas.webp"
         ],
         // Modelos: branca para jogador de linha, verde para goleiro
         variants: [
@@ -164,10 +164,10 @@ const DEFAULT_PRODUCTS = [
                 hint: "Branca • jogador de linha",
                 swatch: "#f2f2ee",
                 images: [
-                    "assets/img/camisa-jogo-modelos.jpg",
-                    "assets/img/camisa-jogo-linha-frente-10.webp",
-                    "assets/img/camisa-jogo-linha-frente-99.webp",
-                    "assets/img/camisa-jogo-linha-costas.webp"
+                    "assets/img/camisa-jogo-1-modelos.webp",
+                    "assets/img/camisa-jogo-2-linha-10.webp",
+                    "assets/img/camisa-jogo-3-linha-99.webp",
+                    "assets/img/camisa-jogo-4-linha-costas.webp"
                 ]
             },
             {
@@ -176,8 +176,8 @@ const DEFAULT_PRODUCTS = [
                 hint: "Verde • goleiro",
                 swatch: "#1f7a34",
                 images: [
-                    "assets/img/camisa-jogo-goleiro-frente.webp",
-                    "assets/img/camisa-jogo-goleiro-costas.webp"
+                    "assets/img/camisa-jogo-5-goleiro-frente.webp",
+                    "assets/img/camisa-jogo-6-goleiro-costas.webp"
                 ]
             }
         ],
