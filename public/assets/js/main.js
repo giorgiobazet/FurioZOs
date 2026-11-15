@@ -149,10 +149,12 @@ const DEFAULT_PRODUCTS = [
         name: "Camisa de Jogo",
         price: 64.90,
         images: [
-            "assets/img/camisa-jogo-linha-frente.jpg",
-            "assets/img/camisa-jogo-goleiro-frente.jpg",
-            "assets/img/camisa-jogo-linha-costas.jpg",
-            "assets/img/camisa-jogo-modelos.jpg"
+            "assets/img/camisa-jogo-modelos.jpg",
+            "assets/img/camisa-jogo-linha-frente-10.webp",
+            "assets/img/camisa-jogo-goleiro-frente.webp",
+            "assets/img/camisa-jogo-linha-frente-99.webp",
+            "assets/img/camisa-jogo-linha-costas.webp",
+            "assets/img/camisa-jogo-goleiro-costas.webp"
         ],
         // Modelos: branca para jogador de linha, verde para goleiro
         variants: [
@@ -162,10 +164,10 @@ const DEFAULT_PRODUCTS = [
                 hint: "Branca • jogador de linha",
                 swatch: "#f2f2ee",
                 images: [
-                    "assets/img/camisa-jogo-linha-frente.jpg",
-                    "assets/img/camisa-jogo-linha-detalhe.jpg",
-                    "assets/img/camisa-jogo-linha-costas.jpg",
-                    "assets/img/camisa-jogo-modelos.jpg"
+                    "assets/img/camisa-jogo-modelos.jpg",
+                    "assets/img/camisa-jogo-linha-frente-10.webp",
+                    "assets/img/camisa-jogo-linha-frente-99.webp",
+                    "assets/img/camisa-jogo-linha-costas.webp"
                 ]
             },
             {
@@ -174,9 +176,8 @@ const DEFAULT_PRODUCTS = [
                 hint: "Verde • goleiro",
                 swatch: "#1f7a34",
                 images: [
-                    "assets/img/camisa-jogo-goleiro-frente.jpg",
-                    "assets/img/camisa-jogo-goleiro-detalhe.jpg",
-                    "assets/img/camisa-jogo-goleiro-costas.jpg"
+                    "assets/img/camisa-jogo-goleiro-frente.webp",
+                    "assets/img/camisa-jogo-goleiro-costas.webp"
                 ]
             }
         ],
