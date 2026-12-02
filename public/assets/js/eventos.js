@@ -278,13 +278,14 @@ function renderEventsGrid() {
     if (!section || !grid) return;
 
     const list = visibleEvents();
-    const show = list.length > 0;
-    section.style.display = show ? "" : "none";
-    ["nav-eventos", "nav-eventos-mobile"].forEach(function (id) {
-        const el = byId(id);
-        if (el) el.style.display = show ? "" : "none";
-    });
-    if (!show) { grid.innerHTML = ""; return; }
+    // A secao fica sempre visivel; sem evento publicado mostra o aviso "em breve"
+    if (list.length === 0) {
+        grid.innerHTML = '<div class="lg:col-span-2 border border-dashed border-ash p-10 text-center space-y-2">' +
+            '<i class="fa-solid fa-ticket text-4xl text-smoke"></i>' +
+            '<p class="font-sport font-black uppercase text-3xl leading-none">Próxima festa em breve</p>' +
+            '<p class="text-sm text-smoke">Assim que a bilheteria abrir, o evento aparece aqui. Fique de olho no Instagram.</p></div>';
+        return;
+    }
 
     grid.innerHTML = list.map(function (entry, i) {
         const ev = entry.data;

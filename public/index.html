@@ -66,7 +66,8 @@
                     <a href="#sobre" class="nav-link label flex gap-2 text-bone/90 hover:text-neon transition-colors"><span class="opacity-40">01</span><span class="relative">História<span class="nav-underline absolute -bottom-1 left-0 h-px w-full bg-current"></span></span></a>
                     <a href="#gestao" class="nav-link label flex gap-2 text-bone/90 hover:text-neon transition-colors"><span class="opacity-40">02</span><span class="relative">Gestão<span class="nav-underline absolute -bottom-1 left-0 h-px w-full bg-current"></span></span></a>
                     <a href="#produtos" class="nav-link label flex gap-2 text-bone/90 hover:text-neon transition-colors"><span class="opacity-40">03</span><span class="relative">Produtos<span class="nav-underline absolute -bottom-1 left-0 h-px w-full bg-current"></span></span></a>
-                    <a href="#eventos" id="nav-eventos" style="display:none" class="nav-link label flex gap-2 text-bone/90 hover:text-neon transition-colors"><span class="opacity-40">04</span><span class="relative">Eventos<span class="nav-underline absolute -bottom-1 left-0 h-px w-full bg-current"></span></span></a>
+                    <a href="#eventos" id="nav-eventos" class="nav-link label flex gap-2 text-bone/90 hover:text-neon transition-colors"><span class="opacity-40">04</span><span class="relative">Eventos<span class="nav-underline absolute -bottom-1 left-0 h-px w-full bg-current"></span></span></a>
+                    <a href="/recrutamento" class="nav-link label flex gap-2 text-bone/90 hover:text-neon transition-colors"><span class="opacity-40">05</span><span class="relative">Recrutamento<span class="nav-underline absolute -bottom-1 left-0 h-px w-full bg-current"></span></span></a>
 
                     <!-- Botão Painel Admin -->
                     <button id="btn-admin-nav" type="button" class="hidden label bg-neon/10 text-neon border border-neon/60 hover:bg-neon hover:text-ink px-3 py-2 transition-all items-center gap-1.5">
@@ -115,7 +116,8 @@
             <a href="#sobre" class="flex items-baseline gap-3 border-b border-bone/15 py-2 font-sport font-black uppercase text-[15vw] leading-[0.9] text-bone hover:text-neon"><span class="label text-neon">01</span>História</a>
             <a href="#gestao" class="flex items-baseline gap-3 border-b border-bone/15 py-2 font-sport font-black uppercase text-[15vw] leading-[0.9] text-bone hover:text-neon"><span class="label text-neon">02</span>Gestão</a>
             <a href="#produtos" class="flex items-baseline gap-3 border-b border-bone/15 py-2 font-sport font-black uppercase text-[15vw] leading-[0.9] text-bone hover:text-neon"><span class="label text-neon">03</span>Produtos</a>
-            <a href="#eventos" id="nav-eventos-mobile" style="display:none" class="flex items-baseline gap-3 border-b border-bone/15 py-2 font-sport font-black uppercase text-[15vw] leading-[0.9] text-bone hover:text-neon"><span class="label text-neon">04</span>Eventos</a>
+            <a href="#eventos" id="nav-eventos-mobile" class="flex items-baseline gap-3 border-b border-bone/15 py-2 font-sport font-black uppercase text-[15vw] leading-[0.9] text-bone hover:text-neon"><span class="label text-neon">04</span>Eventos</a>
+            <a href="/recrutamento" class="flex items-baseline gap-3 border-b border-bone/15 py-2 font-sport font-black uppercase text-[15vw] leading-[0.9] text-bone hover:text-neon"><span class="label text-neon">05</span>Recrutamento</a>
             <div class="mt-auto pt-8 space-y-2">
                 <button id="btn-admin-mobile" type="button" class="hidden w-full text-left px-4 py-3 label bg-neon/15 text-neon border border-neon">
                     <i class="fa-solid fa-gauge-high mr-2"></i> Painel Diretoria
@@ -510,8 +512,8 @@
                 </div>
             </div>
         </section>
-        <!-- Eventos (aparece so quando ha evento publicado) -->
-        <section id="eventos" class="scroll-mt-20 py-28 relative z-10 border-t border-ash" style="display:none">
+        <!-- Eventos (sem evento publicado mostra o aviso "em breve") -->
+        <section id="eventos" class="scroll-mt-20 py-28 relative z-10 border-t border-ash">
             <div aria-hidden="true" class="pointer-events-none absolute top-0 right-0 w-[45vw] h-[45vw] rounded-full bg-neon/[0.05] blur-[140px]"></div>
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
                 <div class="mb-12 flex flex-wrap items-end justify-between gap-6">
@@ -524,6 +526,20 @@
                     </p>
                 </div>
                 <div id="events-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-5"></div>
+            </div>
+        </section>
+        <!-- Recrutamento -->
+        <section id="recrutamento" class="scroll-mt-20 py-28 relative z-10 border-t border-ash overflow-hidden">
+            <div class="absolute inset-0 hatch pointer-events-none opacity-60"></div>
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative flex flex-wrap items-end justify-between gap-8">
+                <div>
+                    <span class="label text-neon">05 — Recrutamento</span>
+                    <h2 class="font-sport font-black uppercase leading-[0.86] text-[clamp(3.6rem,12vw,10rem)] mt-3">Vem pro<br><span class="text-outline-neon">Pântano</span></h2>
+                </div>
+                <div class="max-w-sm space-y-5">
+                    <p class="text-smoke">Futsal e vôlei, masculino e feminino, além de marketing, eventos e secretaria. Escolha onde quer atuar e conte o que sabe fazer.</p>
+                    <a href="/recrutamento" class="btn-razor btn-razor--solid"><span>Quero entrar</span><span class="arrow">→</span></a>
+                </div>
             </div>
         </section>
     </main>
@@ -541,6 +557,8 @@
                     <li><a href="#sobre" class="hover:text-neon transition-colors">História</a></li>
                     <li><a href="#gestao" class="hover:text-neon transition-colors">Gestão</a></li>
                     <li><a href="#produtos" class="hover:text-neon transition-colors">Lojinha</a></li>
+                    <li><a href="#eventos" class="hover:text-neon transition-colors">Eventos</a></li>
+                    <li><a href="/recrutamento" class="hover:text-neon transition-colors">Recrutamento</a></li>
                 </ul>
             </div>
             <div class="md:col-span-3">
