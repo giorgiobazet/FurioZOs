@@ -1687,8 +1687,8 @@ function renderAdminPanel() {
                     '<td class="py-3 px-3 font-bold">' + esc(p.name) + '</td>' +
                     '<td class="py-3 px-3">' +
                         '<select id="admin-status-' + pid + '" class="fz-input !py-1.5 !text-xs">' +
-                            '<option value="disponivel" ' + selDisp + '>Disponível p/ Compra</option>' +
-                            '<option value="em_breve" ' + selBreve + '>Selo "EM BREVE" (Ocultar Preço)</option>' +
+                            '<option value="disponivel" ' + selDisp + '>Disponível</option>' +
+                            '<option value="em_breve" ' + selBreve + '>Em breve (esconde preço)</option>' +
                             '<option value="esgotado" ' + selEsg + '>Esgotado</option>' +
                         '</select>' +
                     '</td>' +
