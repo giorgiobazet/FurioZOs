@@ -100,7 +100,8 @@ function detailLines(r) {
         const rows = [];
         if (x.position) rows.push(["Posição", x.position]);
         if (x.level) rows.push(["Nível/experiência", x.level]);
-        if (x.tools && x.tools.length) rows.push(["Ferramentas", x.tools.join(", ")]);
+        const skills = x.skills || x.tools;
+        if (skills && skills.length) rows.push(["Habilidades", skills.join(", ")]);
         if (x.link) rows.push(["Portfólio", x.link]);
         if (x.note) rows.push(["Relato", x.note]);
         return '<div class="border-t border-ash pt-3"><div class="label text-neon mb-1">' + esc(areaLabel(k)) + '</div>' +

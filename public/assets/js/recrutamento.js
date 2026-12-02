@@ -13,7 +13,16 @@ const POSITIONS = {
 };
 const LEVELS = ["Nunca joguei em time", "Jogo por diversão", "Já joguei em time/escola", "Já joguei em campeonato federado"];
 const SKILL_LEVELS = ["Iniciante", "Intermediário", "Avançado"];
-const TOOLS = ["Canva", "Photoshop", "Illustrator", "Figma", "Lightroom", "Premiere", "CapCut", "After Effects", "Edição de vídeo no celular", "Gestão de redes sociais"];
+const SKILLS = {
+    marketing: ["Canva", "Photoshop", "Illustrator", "Figma", "Lightroom", "Premiere", "CapCut", "After Effects", "Edição de vídeo no celular", "Fotografia", "Gestão de redes sociais", "Redação de legendas e textos"],
+    eventos: ["Planejamento", "Orçamento e controle de gastos", "Logística e montagem", "Produção de festas", "Contato com fornecedores", "Busca de patrocínio", "Divulgação do evento", "Recepção e atendimento", "Liderança de equipe"],
+    secretaria: ["Redação de atas", "Anotações rápidas em reunião", "Organização de documentos", "Google Docs, Drive e Planilhas", "Controle de prazos e pendências", "Ofícios e e-mails formais", "Organização de agenda", "Comunicação com a diretoria"]
+};
+const EXP_LABEL = {
+    marketing: "Conte sua experiência com criação (mesmo que pequena)",
+    eventos: "Conte sua experiência com eventos (mesmo que pequena)",
+    secretaria: "Conte sua experiência com atas e organização (mesmo que pequena)"
+};
 
 const chip = function (name, value, text) {
     return '<label class="cursor-pointer"><input type="checkbox" class="peer sr-only" name="' + name + '" value="' + esc(value) + '">' +
@@ -32,23 +41,24 @@ function detailBlock(key) {
     let body = "";
     if (a.sport) {
         body = '<div class="grid sm:grid-cols-2 gap-4">' + select("d-" + key + "-pos", "Posição", POSITIONS[a.sport]) + select("d-" + key + "-lvl", "Experiência", LEVELS) + '</div>';
-    } else if (key === "marketing") {
-        body = '<div><span class="fz-label">Ferramentas que você usa</span><div class="flex flex-wrap gap-2">' +
-            TOOLS.map(function (t) { return chip("tools", t, t); }).join("") + '</div></div>' +
-            '<div class="grid sm:grid-cols-2 gap-4">' + select("d-marketing-lvl", "Seu nível", SKILL_LEVELS) +
-            '<div><label for="d-marketing-link" class="fz-label">Portfólio ou perfil (link)</label><input id="d-marketing-link" class="fz-input" maxlength="200" placeholder="Instagram, Behance, Drive..."></div></div>' +
-            text("d-marketing-note", "O que você já criou?", "Artes, vídeos, posts, projetos...");
-    } else if (key === "eventos") {
-        body = text("d-eventos-note", "Já organizou algo? Conte como poderia ajudar", "Festas, torneios, projetos, rolês...", 3);
     } else {
-        body = text("d-secretaria-note", "Experiência com atas, anotações ou organização de documentos", "Conte o que já fez ou como se organiza", 3);
+        body = '<div><span class="fz-label">O que você sabe fazer? (marque as habilidades)</span><div class="flex flex-wrap gap-2">' +
+            SKILLS[key].map(function (t) { return chip("skills-" + key, t, t); }).join("") + '</div></div>';
+        if (key === "marketing") {
+            body += '<div class="grid sm:grid-cols-2 gap-4">' + select("d-marketing-lvl", "Seu nível", SKILL_LEVELS) +
+                '<div><label for="d-marketing-link" class="fz-label">Portfólio ou perfil (link)</label><input id="d-marketing-link" class="fz-input" maxlength="200" placeholder="Instagram, Behance, Drive..."></div></div>';
+        }
+        body += text("d-" + key + "-note", EXP_LABEL[key], "Escreva do seu jeito: o que já fez, onde, como foi. Se ainda não tem experiência, conte o que quer aprender.", 3);
     }
     return '<section class="fz-panel p-6 space-y-4" data-detail="' + key + '"><h2 class="label text-neon"><i class="fa-solid ' + a.icon + ' mr-2"></i>' + esc(a.label) + '</h2>' + body + '</section>';
 }
 
-byId("rc-areas").innerHTML = Object.keys(RECRUIT_AREAS).map(function (k) {
-    return chip("areas", k, RECRUIT_AREAS[k].label);
-}).join("");
+const areaChips = function (isSport) {
+    return Object.keys(RECRUIT_AREAS).filter(function (k) { return !!RECRUIT_AREAS[k].sport === isSport; })
+        .map(function (k) { return chip("areas", k, RECRUIT_AREAS[k].label); }).join("");
+};
+byId("rc-areas-sport").innerHTML = areaChips(true);
+byId("rc-areas-admin").innerHTML = areaChips(false);
 
 const selectedAreas = function () {
     return Array.prototype.map.call(document.querySelectorAll('input[name="areas"]:checked'), function (i) { return i.value; });
@@ -74,12 +84,13 @@ function collectDetails(areas) {
     areas.forEach(function (k) {
         const a = RECRUIT_AREAS[k];
         if (a.sport) details[k] = { position: val("d-" + k + "-pos"), level: val("d-" + k + "-lvl") };
-        else if (k === "marketing") {
+        else {
             details[k] = {
-                tools: Array.prototype.map.call(document.querySelectorAll('input[name="tools"]:checked'), function (i) { return i.value; }),
-                level: val("d-marketing-lvl"), link: val("d-marketing-link"), note: val("d-marketing-note")
+                skills: Array.prototype.map.call(document.querySelectorAll('input[name="skills-' + k + '"]:checked'), function (c) { return c.value; }),
+                note: val("d-" + k + "-note")
             };
-        } else details[k] = { note: val("d-" + k + "-note") };
+            if (k === "marketing") { details[k].level = val("d-marketing-lvl"); details[k].link = val("d-marketing-link"); }
+        }
     });
     return details;
 }
