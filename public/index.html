@@ -1058,85 +1058,117 @@
     </div>
 
     <!-- Painel da Diretoria / Admin Modal -->
-    <div id="admin-modal" data-lenis-prevent class="fixed inset-0 z-[115] hidden flex items-center justify-center p-4">
-        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-6xl max-h-[92vh] overflow-hidden flex flex-col transform scale-95 opacity-0 transition-all duration-150 ease-out border-4 border-[#ccff00]" id="admin-modal-content">
-            <div class="bg-furiozo-dark p-6 flex justify-between items-center border-b border-white/10 shrink-0">
-                <div>
-                    <h2 class="font-sport text-xl md:text-2xl font-black text-[#ccff00] uppercase tracking-wide"><i class="fa-solid fa-user-shield mr-2"></i>Painel da Diretoria • FurioZOs</h2>
-                    <a href="/admin/eventos" class="inline-flex items-center gap-2 mt-2 text-xs font-bold uppercase tracking-wider text-white/80 hover:text-[#ccff00] transition-colors"><i class="fa-solid fa-champagne-glasses"></i> Eventos e bilheteria →</a>
-                    <p class="text-xs text-gray-300">Gestão de Lotes, Pedidos, Estoque e Exportação de Relatórios para Fábrica</p>
+    <div id="admin-modal" data-lenis-prevent class="fixed inset-0 z-[115] hidden flex items-center justify-center p-3 md:p-6">
+        <div class="fz-panel text-bone w-full max-w-6xl max-h-[94vh] overflow-hidden flex flex-col transform scale-95 opacity-0 transition-all duration-150 ease-out" id="admin-modal-content">
+            <div class="relative bg-furiozo-dark px-5 sm:px-7 py-5 flex justify-between items-center gap-4 shrink-0 overflow-hidden">
+                <div class="absolute inset-0 hatch pointer-events-none"></div>
+                <div class="relative min-w-0">
+                    <span class="label text-neon"><i class="fa-solid fa-user-shield mr-1"></i> Área restrita</span>
+                    <h2 class="font-sport font-black uppercase text-3xl sm:text-4xl leading-none mt-1">Painel da <span class="text-neon">diretoria</span></h2>
                 </div>
-                <button id="close-admin" type="button" class="text-white hover:text-[#ccff00] text-2xl transition-colors"><i class="fa-solid fa-times"></i></button>
+                <button id="close-admin" type="button" class="fz-close relative shrink-0" aria-label="Fechar painel"><i class="fa-solid fa-xmark"></i></button>
             </div>
 
-            <div class="p-6 overflow-y-auto space-y-8 flex-grow bg-gray-50">
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div class="bg-white p-5 rounded-2xl border-2 border-furiozo-dark/15 shadow-sm">
-                        <div class="flex justify-between items-center mb-2">
-                            <span class="text-xs font-black uppercase text-gray-500">Progresso do Lote (Meta: 20)</span>
-                            <span id="admin-batch-status-badge" class="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">Acumulando</span>
-                        </div>
-                        <p id="admin-batch-count" class="font-sport font-black text-3xl text-furiozo-dark">0 / 20 camisas</p>
-                        <div class="w-full bg-gray-200 h-3 rounded-full mt-3 overflow-hidden">
-                            <div id="admin-batch-bar" class="bg-gradient-to-r from-furiozo-dark to-[#8A9A4A] h-full transition-all duration-500" style="width: 0%"></div>
+            <div class="flex border-b border-ash bg-coal shrink-0 overflow-x-auto">
+                <button type="button" data-adm-tab="inicio" class="seg-tab is-active !flex-none px-5 whitespace-nowrap"><i class="fa-solid fa-grip mr-1"></i> Início</button>
+                <button type="button" data-adm-tab="produtos" class="seg-tab !flex-none px-5 whitespace-nowrap"><i class="fa-solid fa-boxes-stacked mr-1"></i> Produtos e estoque</button>
+                <button type="button" data-adm-tab="pedidos" class="seg-tab !flex-none px-5 whitespace-nowrap"><i class="fa-solid fa-clipboard-list mr-1"></i> Pedidos da loja</button>
+            </div>
+
+            <div class="p-5 sm:p-7 overflow-y-auto flex-grow bg-ink">
+                <!-- Início: atalhos + resumo da loja -->
+                <div data-adm-pane="inicio" class="space-y-8">
+                    <div>
+                        <p class="label text-smoke mb-3">Ir para</p>
+                        <div class="grid sm:grid-cols-3 gap-3">
+                            <a href="/admin/eventos" class="group block border border-ash bg-coal hover:border-neon p-5 transition-colors">
+                                <i class="fa-solid fa-champagne-glasses text-2xl text-neon"></i>
+                                <p class="font-sport font-black uppercase text-2xl leading-none mt-3 group-hover:text-neon transition-colors">Eventos e bilheteria <span class="text-neon">→</span></p>
+                                <p class="text-xs text-smoke mt-2">Criar eventos e lotes, ver vendas ao vivo, ponto de equilíbrio, cortesias, equipe e sócios.</p>
+                            </a>
+                            <a href="/admin/recrutamento" class="group block border border-ash bg-coal hover:border-neon p-5 transition-colors">
+                                <i class="fa-solid fa-user-plus text-2xl text-neon"></i>
+                                <p class="font-sport font-black uppercase text-2xl leading-none mt-3 group-hover:text-neon transition-colors">Recrutamento <span class="text-neon">→</span></p>
+                                <p class="text-xs text-smoke mt-2">Inscrições de esportes, marketing, eventos e secretaria, com perfil, status e exportação.</p>
+                            </a>
+                            <a href="/portaria" class="group block border border-ash bg-coal hover:border-neon p-5 transition-colors">
+                                <i class="fa-solid fa-qrcode text-2xl text-neon"></i>
+                                <p class="font-sport font-black uppercase text-2xl leading-none mt-3 group-hover:text-neon transition-colors">Portaria <span class="text-neon">→</span></p>
+                                <p class="text-xs text-smoke mt-2">Leitura do QR Code na entrada do evento, funciona mesmo sem internet.</p>
+                            </a>
                         </div>
                     </div>
 
-                    <div class="bg-white p-5 rounded-2xl border-2 border-furiozo-dark/15 shadow-sm">
-                        <span class="text-xs font-black uppercase text-gray-500 block mb-2">Total de Pedidos Confirmados</span>
-                        <p id="admin-orders-count" class="font-sport font-black text-3xl text-furiozo-dark">0</p>
-                        <p class="text-xs text-gray-500 mt-2">Sincronizados com o Firestore</p>
-                    </div>
-
-                    <div class="bg-white p-5 rounded-2xl border-2 border-furiozo-dark/15 shadow-sm flex flex-col justify-between">
-                        <div>
-                            <span class="text-xs font-black uppercase text-gray-500 block mb-1">Receita Total Confirmada</span>
-                            <p id="admin-revenue-total" class="font-sport font-black text-3xl text-green-700">R$ 0,00</p>
+                    <div>
+                        <p class="label text-smoke mb-3">Resumo da loja</p>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div class="border border-ash bg-coal p-5">
+                                <div class="flex justify-between items-center gap-2 mb-2">
+                                    <span class="label text-smoke">Progresso do lote</span>
+                                    <span id="admin-batch-status-badge" class="label border border-amber-400/60 text-amber-300 px-2 py-0.5">Acumulando</span>
+                                </div>
+                                <p id="admin-batch-count" class="font-sport font-black text-4xl leading-none">0 / 20 camisas</p>
+                                <div class="w-full bg-ash h-2 mt-4 overflow-hidden">
+                                    <div id="admin-batch-bar" class="bg-neon h-full transition-all duration-500" style="width: 0%"></div>
+                                </div>
+                            </div>
+                            <div class="border border-ash bg-coal p-5">
+                                <span class="label text-smoke block mb-2">Pedidos confirmados</span>
+                                <p id="admin-orders-count" class="font-sport font-black text-4xl leading-none">0</p>
+                                <p class="text-xs text-smoke mt-3">Sincronizados com o banco</p>
+                            </div>
+                            <div class="border border-ash bg-coal p-5 flex flex-col justify-between gap-3">
+                                <div>
+                                    <span class="label text-smoke block mb-2">Receita confirmada</span>
+                                    <p id="admin-revenue-total" class="font-sport font-black text-4xl leading-none text-neon">R$ 0,00</p>
+                                </div>
+                                <button id="btn-export-excel" type="button" class="label border border-neon text-neon hover:bg-neon hover:text-ink px-3 py-2.5 transition-colors flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-file-excel"></i> Baixar planilha (.xlsx)
+                                </button>
+                            </div>
                         </div>
-                        <button id="btn-export-excel" type="button" class="mt-3 w-full bg-green-700 hover:bg-green-800 text-white font-black py-2.5 px-4 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow transition-all">
-                            <i class="fa-solid fa-file-excel text-base"></i> Baixar Planilha Excel (.xlsx)
-                        </button>
                     </div>
                 </div>
 
-                <!-- Controle de Produtos, Preços e Estoque -->
-                <div class="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm">
-                    <h3 class="font-sport text-lg font-black text-furiozo-dark uppercase mb-4"><i class="fa-solid fa-boxes-stacked mr-2 text-[#8A9A4A]"></i>Controle de Vitrine, Preços e Estoque Imediato</h3>
-                    <div class="overflow-x-auto">
+                <!-- Produtos, preços e estoque -->
+                <div data-adm-pane="produtos" class="hidden">
+                    <h3 class="font-sport font-black uppercase text-2xl mb-1">Vitrine, preços e estoque</h3>
+                    <p class="text-xs text-smoke mb-4">Mude status, preço e estoque de pronta entrega e clique em Salvar em cada linha.</p>
+                    <div class="overflow-x-auto border border-ash">
                         <table class="w-full text-left border-collapse text-sm">
                             <thead>
-                                <tr class="border-b-2 border-gray-200 text-xs uppercase text-gray-500 font-black">
-                                    <th class="py-3 px-3">Produto</th>
-                                    <th class="py-3 px-3">Status na Vitrine</th>
-                                    <th class="py-3 px-3">Preço Base (R$)</th>
-                                    <th class="py-3 px-3">Estoque Pronta Entrega</th>
-                                    <th class="py-3 px-3 text-right">Ação</th>
+                                <tr class="bg-coal border-b border-ash label text-smoke">
+                                    <th class="py-3 px-3 font-normal">Produto</th>
+                                    <th class="py-3 px-3 font-normal">Status na vitrine</th>
+                                    <th class="py-3 px-3 font-normal">Preço (R$)</th>
+                                    <th class="py-3 px-3 font-normal">Estoque</th>
+                                    <th class="py-3 px-3 font-normal text-right">Ação</th>
                                 </tr>
                             </thead>
-                            <tbody id="admin-products-tbody" class="divide-y divide-gray-100"></tbody>
+                            <tbody id="admin-products-tbody" class="divide-y divide-ash"></tbody>
                         </table>
                     </div>
                 </div>
 
-                <!-- Lista de Pedidos Detalhada -->
-                <div class="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm">
-                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
-                        <h3 class="font-sport text-lg font-black text-furiozo-dark uppercase"><i class="fa-solid fa-clipboard-list mr-2 text-[#8A9A4A]"></i>Relatório de Pedidos e Personalizações</h3>
-                        <span class="text-xs text-gray-500 font-medium">Pronto para conferência de lote e envio para fábrica</span>
+                <!-- Pedidos -->
+                <div data-adm-pane="pedidos" class="hidden">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-2 mb-4">
+                        <h3 class="font-sport font-black uppercase text-2xl">Pedidos e personalizações</h3>
+                        <span class="text-xs text-smoke">Pronto para conferência de lote e envio para a fábrica</span>
                     </div>
-                    <div class="overflow-x-auto">
+                    <div class="overflow-x-auto border border-ash">
                         <table class="w-full text-left border-collapse text-sm">
                             <thead>
-                                <tr class="border-b-2 border-gray-200 text-xs uppercase text-gray-500 font-black">
-                                    <th class="py-3 px-2">Pedido / Data</th>
-                                    <th class="py-3 px-2">Aluno / Matrícula / Contato</th>
-                                    <th class="py-3 px-2">Itens (Tam / Nome / Nº)</th>
-                                    <th class="py-3 px-2">Modalidade</th>
-                                    <th class="py-3 px-2">Pagamento</th>
-                                    <th class="py-3 px-2">Total</th>
+                                <tr class="bg-coal border-b border-ash label text-smoke">
+                                    <th class="py-3 px-3 font-normal">Pedido / data</th>
+                                    <th class="py-3 px-3 font-normal">Aluno / contato</th>
+                                    <th class="py-3 px-3 font-normal">Itens (tam / nome / nº)</th>
+                                    <th class="py-3 px-3 font-normal">Modalidade</th>
+                                    <th class="py-3 px-3 font-normal">Pagamento</th>
+                                    <th class="py-3 px-3 font-normal">Total</th>
                                 </tr>
                             </thead>
-                            <tbody id="admin-orders-tbody" class="divide-y divide-gray-100"></tbody>
+                            <tbody id="admin-orders-tbody" class="divide-y divide-ash"></tbody>
                         </table>
                     </div>
                 </div>

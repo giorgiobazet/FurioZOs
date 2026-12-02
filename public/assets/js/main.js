@@ -310,9 +310,9 @@ function statusBadgeClass(status) {
 }
 
 function statusTextClass(status) {
-    if (status === ORDER_STATUS.PAID) return "text-green-600";
-    if (status === ORDER_STATUS.PENDING || status === ORDER_STATUS.REVIEW) return "text-amber-600";
-    return "text-red-600";
+    if (status === ORDER_STATUS.PAID) return "text-emerald-300";
+    if (status === ORDER_STATUS.PENDING || status === ORDER_STATUS.REVIEW) return "text-amber-300";
+    return "text-red-300";
 }
 
 function isValidCpf(cpf) {
@@ -1652,11 +1652,11 @@ function updateBatchCountersUI() {
     if (adminBatchBadge) {
         if (metrics.totalShirtsInBatch >= goal) {
             adminBatchBadge.textContent = "Meta Atingida! Pronto p/ Fábrica";
-            adminBatchBadge.className = "text-[11px] font-black px-2.5 py-0.5 rounded-full bg-green-100 text-green-800";
+            adminBatchBadge.className = "label border border-emerald-400/60 text-emerald-300 px-2 py-0.5";
         } else {
             const remaining = goal - metrics.totalShirtsInBatch;
             adminBatchBadge.textContent = "Faltam " + remaining + " p/ fechar lote";
-            adminBatchBadge.className = "text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800";
+            adminBatchBadge.className = "label border border-amber-400/60 text-amber-300 px-2 py-0.5";
         }
     }
     if (adminOrdersCount) adminOrdersCount.textContent = String(metrics.totalOrders);
@@ -1683,23 +1683,23 @@ function renderAdminPanel() {
             const stVal = p.immediateStock ? Number(p.immediateStock) : 0;
 
             prodRows.push(
-                '<tr class="hover:bg-gray-50">' +
-                    '<td class="py-3 px-3 font-bold text-furiozo-dark">' + esc(p.name) + '</td>' +
+                '<tr class="hover:bg-white/[0.03]">' +
+                    '<td class="py-3 px-3 font-bold">' + esc(p.name) + '</td>' +
                     '<td class="py-3 px-3">' +
-                        '<select id="admin-status-' + pid + '" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-bold bg-white">' +
+                        '<select id="admin-status-' + pid + '" class="fz-input !py-1.5 !text-xs">' +
                             '<option value="disponivel" ' + selDisp + '>Disponível p/ Compra</option>' +
                             '<option value="em_breve" ' + selBreve + '>Selo "EM BREVE" (Ocultar Preço)</option>' +
                             '<option value="esgotado" ' + selEsg + '>Esgotado</option>' +
                         '</select>' +
                     '</td>' +
                     '<td class="py-3 px-3">' +
-                        '<input type="number" step="0.50" id="admin-price-' + pid + '" value="' + Number(p.price) + '" class="w-24 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-bold">' +
+                        '<input type="number" step="0.50" id="admin-price-' + pid + '" value="' + Number(p.price) + '" class="fz-input !w-24 !py-1.5 !text-xs">' +
                     '</td>' +
                     '<td class="py-3 px-3">' +
-                        '<input type="number" min="0" id="admin-stock-' + pid + '" value="' + stVal + '" class="w-20 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-center">' +
+                        '<input type="number" min="0" id="admin-stock-' + pid + '" value="' + stVal + '" class="fz-input !w-20 !py-1.5 !text-xs text-center">' +
                     '</td>' +
                     '<td class="py-3 px-3 text-right">' +
-                        '<button type="button" data-admin-save="' + pid + '" class="bg-furiozo-dark text-[#ccff00] hover:bg-[#ccff00] hover:text-furiozo-dark font-black px-3 py-1.5 rounded-lg text-xs uppercase transition-all">' +
+                        '<button type="button" data-admin-save="' + pid + '" class="label border border-neon text-neon hover:bg-neon hover:text-ink px-3 py-1.5 transition-colors">' +
                             'Salvar' +
                         '</button>' +
                     '</td>' +
@@ -1712,7 +1712,7 @@ function renderAdminPanel() {
     const ordersTbody = byId("admin-orders-tbody");
     if (ordersTbody) {
         if (ordersList.length === 0) {
-            ordersTbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-gray-400 font-medium">Nenhum pedido registrado até o momento.</td></tr>';
+            ordersTbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-smoke">Nenhum pedido registrado até o momento.</td></tr>';
         } else {
             const ordRows = [];
             for (let i = 0; i < ordersList.length; i++) {
@@ -1732,9 +1732,9 @@ function renderAdminPanel() {
                     itemSummaries.push('<div class="text-xs mb-1"><strong>' + Number(it.quantity) + 'x ' + esc(it.name) + '</strong> (Tam: ' + esc(it.size) + ')' + customStr + '</div>');
 
                     if (it.deliveryMode === "imediata") {
-                        modeSummaries.push('<span class="inline-block bg-[#ccff00] text-furiozo-dark text-[10px] font-black px-2 py-0.5 rounded uppercase">Pronta Entrega</span>');
+                        modeSummaries.push('<span class="inline-block bg-neon text-ink text-[10px] font-black px-2 py-0.5 uppercase">Pronta Entrega</span>');
                     } else {
-                        modeSummaries.push('<span class="inline-block bg-gray-100 text-gray-700 text-[10px] font-bold px-2 py-0.5 rounded uppercase">Lote</span>');
+                        modeSummaries.push('<span class="inline-block border border-ash text-smoke text-[10px] font-bold px-2 py-0.5 uppercase">Lote</span>');
                     }
                 }
 
@@ -1742,21 +1742,21 @@ function renderAdminPanel() {
                 const matVal = o.customerMatricula ? o.customerMatricula : (o.customerCourse ? o.customerCourse : "-");
                 const payVal = o.paymentMethod ? o.paymentMethod : "PIX";
                 const noteHTML = o.adminNote
-                    ? '<br><span class="text-[10px] text-red-600 font-bold">' + esc(o.adminNote) + '</span>'
+                    ? '<br><span class="text-[10px] text-red-300 font-bold">' + esc(o.adminNote) + '</span>'
                     : "";
 
                 ordRows.push(
-                    '<tr class="hover:bg-gray-50 align-top">' +
-                        '<td class="py-3 px-2 text-xs text-gray-500 font-mono"><strong>#' + esc(oId) + '</strong><br>' + esc(dateFormatted) + '</td>' +
+                    '<tr class="hover:bg-white/[0.03] align-top">' +
+                        '<td class="py-3 px-2 text-xs text-smoke font-mono"><strong class="text-bone">#' + esc(oId) + '</strong><br>' + esc(dateFormatted) + '</td>' +
                         '<td class="py-3 px-2 text-xs">' +
-                            '<strong class="text-gray-800">' + esc(o.customerName) + '</strong><br>' +
-                            '<span class="font-mono text-[11px] text-furiozo-dark font-bold">Mat: ' + esc(matVal) + '</span><br>' +
-                            '<span class="text-gray-500">' + esc(o.customerPhone) + '</span>' +
+                            '<strong class="text-bone">' + esc(o.customerName) + '</strong><br>' +
+                            '<span class="font-mono text-[11px] text-neon">Mat: ' + esc(matVal) + '</span><br>' +
+                            '<span class="text-smoke">' + esc(o.customerPhone) + '</span>' +
                         '</td>' +
                         '<td class="py-3 px-2">' + itemSummaries.join("") + '</td>' +
                         '<td class="py-3 px-2">' + modeSummaries.join("<br>") + '</td>' +
-                        '<td class="py-3 px-2 text-xs font-bold text-teal-700">' + esc(payVal) + '<br><span class="text-[10px] ' + statusTextClass(o.status) + ' uppercase">' + esc(o.status) + '</span>' + noteHTML + '</td>' +
-                        '<td class="py-3 px-2 font-black text-furiozo-dark text-sm">' + formatPrice(o.total) + '</td>' +
+                        '<td class="py-3 px-2 text-xs font-bold text-bone">' + esc(payVal) + '<br><span class="text-[10px] ' + statusTextClass(o.status) + ' uppercase">' + esc(o.status) + '</span>' + noteHTML + '</td>' +
+                        '<td class="py-3 px-2 font-black text-neon text-sm">' + formatPrice(o.total) + '</td>' +
                     '</tr>'
                 );
             }
@@ -2068,6 +2068,12 @@ function bindAllEvents() {
     on("close-auth", "click", function () { closeModal("auth"); });
     on("close-checkout", "click", function () { closeModal("checkout"); });
     on("close-admin", "click", function () { closeModal("admin"); });
+    on("admin-modal", "click", function (e) {
+        const tab = e.target.closest("[data-adm-tab]");
+        if (!tab) return;
+        document.querySelectorAll("[data-adm-tab]").forEach(function (t) { t.classList.toggle("is-active", t === tab); });
+        document.querySelectorAll("[data-adm-pane]").forEach(function (p) { p.classList.toggle("hidden", p.dataset.admPane !== tab.dataset.admTab); });
+    });
     on("close-profile", "click", function () { closeModal("profile"); });
     on("close-receipt", "click", function () { closeModal("receipt"); });
 

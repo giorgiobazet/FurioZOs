@@ -71,17 +71,6 @@ h4,
     background: var(--neon);
 }
 
-/* Só o Painel da Diretoria continua claro (ferramenta interna) */
-#admin-modal-content ::-webkit-scrollbar-track,
-#admin-modal-content::-webkit-scrollbar-track {
-    background: #f1f1f1;
-}
-
-#admin-modal-content {
-    color-scheme: light;
-    color: #1f2937;
-}
-
 /* ───────────────────────── Modais (visual escuro) ───────────────────────── */
 .fz-panel {
     background: var(--coal);
