@@ -15,6 +15,14 @@
         "destination": "/admin/eventos.html"
       },
       {
+        "source": "/admin/recrutamento",
+        "destination": "/admin/recrutamento.html"
+      },
+      {
+        "source": "/recrutamento",
+        "destination": "/recrutamento.html"
+      },
+      {
         "source": "/portaria",
         "destination": "/portaria.html"
       },

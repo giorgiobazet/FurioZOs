@@ -55,3 +55,20 @@ export async function callWorker(user, path, method, bodyObj) {
     try { data = await res.json(); } catch (e) { data = {}; }
     return { ok: res.ok, status: res.status, data: data };
 }
+
+// Recrutamento: areas de atuacao (usadas pelo formulario publico e pelo painel)
+export const RECRUIT_AREAS = {
+    futsal_m: { label: "Futsal masculino", icon: "fa-futbol", sport: "futsal" },
+    futsal_f: { label: "Futsal feminino", icon: "fa-futbol", sport: "futsal" },
+    volei_m: { label: "Vôlei masculino", icon: "fa-volleyball", sport: "volei" },
+    volei_f: { label: "Vôlei feminino", icon: "fa-volleyball", sport: "volei" },
+    marketing: { label: "Marketing e criação", icon: "fa-palette" },
+    eventos: { label: "Eventos e organização", icon: "fa-champagne-glasses" },
+    secretaria: { label: "Secretaria (atas e reuniões)", icon: "fa-clipboard-list" }
+};
+export const RECRUIT_STATUS = {
+    novo: "Novo",
+    avaliando: "Avaliando",
+    aprovado: "Aprovado",
+    recusado: "Recusado"
+};

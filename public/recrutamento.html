@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#050b07">
+    <title>Recrutamento • FurioZOs</title>
+    <meta name="description" content="Entre para a Atlética FurioZOs: futsal, vôlei, marketing, eventos e secretaria.">
+    <link rel="icon" href="/assets/img/logo-atletica.jpg">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&family=Big+Shoulders+Stencil+Display:wght@800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/assets/js/tailwind-config.js"></script>
+    <link rel="stylesheet" href="/assets/css/style.css">
+</head>
+<body class="text-bone antialiased min-h-screen bg-ink">
+
+    <header class="sticky top-0 z-40 bg-ink/95 backdrop-blur border-b border-neon/30">
+        <div class="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            <a href="/" class="flex items-center gap-3 min-w-0">
+                <span class="w-10 h-10 rounded-full overflow-hidden ring-2 ring-neon/70 shrink-0 bg-white">
+                    <img src="/assets/img/logo-atletica.jpg" alt="" class="w-full h-full object-cover scale-[1.22]">
+                </span>
+                <span class="font-sport font-black uppercase text-xl leading-none truncate">Furio<span class="text-neon">ZOs</span></span>
+            </a>
+            <a href="/" class="label border border-ash text-bone hover:border-neon hover:text-neon px-3 py-2 transition-colors">← Site</a>
+        </div>
+    </header>
+
+    <main class="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        <section class="fz-panel relative overflow-hidden">
+            <div class="absolute inset-0 hatch pointer-events-none"></div>
+            <div class="relative p-8">
+                <span class="label text-neon">Recrutamento</span>
+                <h1 class="font-sport font-black uppercase leading-[0.9] text-5xl sm:text-6xl mt-2">Vem pro <span class="text-neon">pântano</span></h1>
+                <p class="text-smoke mt-3 max-w-xl">Quer jogar, criar, organizar ou registrar a história da atlética? Preencha abaixo, escolha onde quer atuar e a diretoria entra em contato.</p>
+            </div>
+        </section>
+
+        <!-- Enviado -->
+        <section id="rc-done" class="hidden fz-panel p-8 text-center space-y-3">
+            <i class="fa-solid fa-circle-check text-5xl text-neon"></i>
+            <h2 class="font-sport font-black uppercase text-4xl leading-none">Inscrição enviada!</h2>
+            <p class="text-smoke">A diretoria vai avaliar e chamar você pelo WhatsApp informado. Fica de olho.</p>
+            <a href="/" class="inline-block label border border-neon text-neon hover:bg-neon hover:text-ink px-4 py-2 transition-colors">Voltar ao site</a>
+        </section>
+
+        <form id="rc-form" class="space-y-6" novalidate>
+            <!-- campo isca: pessoas nao veem, robos preenchem -->
+            <input type="text" id="rc-trap" tabindex="-1" autocomplete="off" aria-hidden="true" class="hidden">
+
+            <section class="fz-panel p-6 space-y-4">
+                <h2 class="label text-neon">01 — Seus dados</h2>
+                <div class="grid sm:grid-cols-2 gap-4">
+                    <div class="sm:col-span-2"><label for="rc-name" class="fz-label">Nome completo *</label><input id="rc-name" class="fz-input" maxlength="120" autocomplete="name" required></div>
+                    <div><label for="rc-mat" class="fz-label">Matrícula *</label><input id="rc-mat" class="fz-input" maxlength="20" inputmode="numeric" required></div>
+                    <div><label for="rc-curso" class="fz-label">Curso *</label><input id="rc-curso" class="fz-input" maxlength="80" required></div>
+                    <div><label for="rc-periodo" class="fz-label">Período</label><input id="rc-periodo" class="fz-input" maxlength="20" placeholder="Ex.: 3º"></div>
+                    <div><label for="rc-zap" class="fz-label">WhatsApp *</label><input id="rc-zap" class="fz-input" maxlength="25" inputmode="tel" placeholder="(21) 90000-0000" autocomplete="tel" required></div>
+                    <div class="sm:col-span-2"><label for="rc-email" class="fz-label">E-mail</label><input id="rc-email" type="email" class="fz-input" maxlength="120" autocomplete="email"></div>
+                </div>
+            </section>
+
+            <section class="fz-panel p-6 space-y-4">
+                <h2 class="label text-neon">02 — Onde você quer atuar? <span class="text-smoke normal-case tracking-normal">(pode marcar mais de um)</span></h2>
+                <div class="grid sm:grid-cols-2 gap-2" id="rc-areas"></div>
+            </section>
+
+            <div id="rc-details" class="space-y-6"></div>
+
+            <section class="fz-panel p-6 space-y-4">
+                <h2 class="label text-neon">03 — Para fechar</h2>
+                <div><label for="rc-avail" class="fz-label">Disponibilidade (dias e horários)</label><textarea id="rc-avail" class="fz-input" rows="2" maxlength="500" placeholder="Ex.: terça e quinta à tarde, sábado o dia todo"></textarea></div>
+                <div><label for="rc-why" class="fz-label">Por que você quer entrar?</label><textarea id="rc-why" class="fz-input" rows="3" maxlength="1500"></textarea></div>
+                <label class="flex items-start gap-3 text-sm text-smoke cursor-pointer">
+                    <input type="checkbox" id="rc-lgpd" class="mt-1 accent-[#ccff00]">
+                    <span>Concordo em compartilhar estes dados com a diretoria da atlética, só para o processo de recrutamento (LGPD). *</span>
+                </label>
+                <p id="rc-error" class="hidden text-sm text-red-300 border border-red-400/40 bg-red-400/10 px-3 py-2"></p>
+                <button type="submit" id="rc-submit" class="btn-razor btn-razor--solid w-full"><span>Enviar inscrição</span><span class="arrow">→</span></button>
+            </section>
+        </form>
+    </main>
+
+    <script type="module" src="/assets/js/recrutamento.js"></script>
+</body>
+</html>
