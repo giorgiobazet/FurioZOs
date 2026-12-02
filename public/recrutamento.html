@@ -49,7 +49,43 @@
             <a href="/" class="inline-block label border border-neon text-neon hover:bg-neon hover:text-ink px-4 py-2 transition-colors">Voltar ao site</a>
         </section>
 
-        <form id="rc-form" class="space-y-6" novalidate>
+        <!-- Carregando -->
+        <p id="rc-loading" class="py-10 text-center label text-smoke"><i class="fa-solid fa-spinner fa-spin mr-2"></i> Verificando seu acesso...</p>
+
+        <!-- Precisa entrar -->
+        <section id="rc-auth" class="hidden fz-panel">
+            <div class="p-6 border-b border-ash">
+                <span class="label text-neon">Antes de começar</span>
+                <h2 class="font-sport font-black uppercase text-3xl leading-none mt-1">Entre ou crie sua conta</h2>
+                <p class="text-sm text-smoke mt-2">A inscrição só pode ser enviada com login. É a mesma conta da loja e dos ingressos.</p>
+            </div>
+            <div class="flex border-b border-ash">
+                <button type="button" data-auth-mode="login" class="seg-tab is-active flex-1">Já tenho conta</button>
+                <button type="button" data-auth-mode="signup" class="seg-tab flex-1">Criar conta</button>
+            </div>
+            <form id="rc-auth-form" class="p-6 space-y-4">
+                <div id="rc-auth-name-wrap" class="hidden"><label for="rc-auth-name" class="fz-label">Nome</label><input id="rc-auth-name" class="fz-input" maxlength="120" autocomplete="name"></div>
+                <div><label for="rc-auth-email" class="fz-label">E-mail</label><input id="rc-auth-email" type="email" class="fz-input" autocomplete="username" required></div>
+                <div><label for="rc-auth-pass" class="fz-label">Senha</label><input id="rc-auth-pass" type="password" class="fz-input" autocomplete="current-password" required><p id="rc-auth-hint" class="hidden text-xs text-smoke mt-1">Mínimo de 8 caracteres, com letras e números.</p></div>
+                <p id="rc-auth-error" class="hidden text-sm text-red-300 border border-red-400/40 bg-red-400/10 px-3 py-2"></p>
+                <button type="submit" id="rc-auth-submit" class="btn-razor btn-razor--solid w-full"><span>Entrar</span><span class="arrow">→</span></button>
+                <button type="button" id="rc-auth-reset" class="label text-smoke hover:text-neon">Esqueci minha senha</button>
+            </form>
+        </section>
+
+        <!-- Ja enviou -->
+        <section id="rc-already" class="hidden fz-panel p-8 text-center space-y-3">
+            <i class="fa-solid fa-circle-check text-5xl text-neon"></i>
+            <h2 class="font-sport font-black uppercase text-4xl leading-none">Você já se inscreveu</h2>
+            <p class="text-smoke">Sua inscrição está com a diretoria. Se precisar corrigir algo, fale com a gente pelo Instagram.</p>
+        </section>
+
+        <div id="rc-userbar" class="hidden flex flex-wrap items-center justify-between gap-2 label text-smoke">
+            <span>Conectado como <b id="rc-user" class="text-bone normal-case tracking-normal"></b></span>
+            <button type="button" id="rc-logout" class="hover:text-neon">Sair</button>
+        </div>
+
+        <form id="rc-form" class="hidden space-y-6" novalidate>
             <!-- campo isca: pessoas nao veem, robos preenchem -->
             <input type="text" id="rc-trap" tabindex="-1" autocomplete="off" aria-hidden="true" class="hidden">
 

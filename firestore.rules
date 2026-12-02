@@ -196,14 +196,15 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Recrutamento: qualquer pessoa envia UMA inscricao (o ID e a matricula, entao
-    // nao da para sobrescrever); so a diretoria le, avalia e apaga.
+    // Recrutamento: so quem esta logado envia UMA inscricao (o ID e o UID da conta,
+    // entao nao da para sobrescrever); so a diretoria le todas, avalia e apaga.
     match /artifacts/{appId}/public/data/recruits/{recruitId} {
-      allow read, delete: if isAdmin();
-      allow create: if request.resource.data.keys().hasOnly(['name', 'matricula', 'curso', 'periodo', 'whatsapp', 'email', 'areas', 'details', 'availability', 'motivation', 'status', 'createdAt'])
+      allow read: if isAdmin() || (registered() && request.auth.uid == recruitId);
+      allow delete: if isAdmin();
+      allow create: if registered() && request.auth.uid == recruitId
+        && request.resource.data.keys().hasOnly(['name', 'matricula', 'curso', 'periodo', 'whatsapp', 'email', 'areas', 'details', 'availability', 'motivation', 'status', 'createdAt'])
         && request.resource.data.name is string && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 120
         && request.resource.data.matricula is string && request.resource.data.matricula.size() >= 4 && request.resource.data.matricula.size() <= 20
-        && request.resource.data.matricula == recruitId
         && request.resource.data.curso is string && request.resource.data.curso.size() >= 2 && request.resource.data.curso.size() <= 80
         && request.resource.data.whatsapp is string && request.resource.data.whatsapp.size() >= 10 && request.resource.data.whatsapp.size() <= 25
         && optStr(request.resource.data, 'periodo', 20)

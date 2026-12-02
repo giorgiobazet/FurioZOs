@@ -1,10 +1,18 @@
 // Formulario publico de recrutamento. Grava em recruits/{matricula}; as regras do
 // Firestore deixam so a diretoria ler e impedem sobrescrever uma inscricao.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-import { getFirestore, doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-import { APP_ID, firebaseConfig, esc, RECRUIT_AREAS } from "./fz-config.js";
+import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+import {
+    getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+    updateProfile, sendPasswordResetEmail, sendEmailVerification, signOut
+} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import { APP_ID, SITE_URL, firebaseConfig, esc, RECRUIT_AREAS } from "./fz-config.js";
 
-const db = getFirestore(initializeApp(firebaseConfig));
+const fbApp = initializeApp(firebaseConfig);
+const db = getFirestore(fbApp);
+const auth = getAuth(fbApp);
+auth.languageCode = "pt-BR";
+let currentUser = null;
 const byId = function (id) { return document.getElementById(id); };
 
 const POSITIONS = {
@@ -77,6 +85,86 @@ byId("rc-areas").addEventListener("change", function () {
     });
 });
 
+// ---------------- login: so quem esta logado envia ----------------
+const panels = ["rc-loading", "rc-auth", "rc-already", "rc-form", "rc-done"];
+function showOnly(id) {
+    panels.forEach(function (x) { byId(x).classList.toggle("hidden", x !== id); });
+    byId("rc-userbar").classList.toggle("hidden", !currentUser);
+}
+
+onAuthStateChanged(auth, async function (user) {
+    // sessao anonima (visitante da loja) nao conta como login
+    currentUser = user && !user.isAnonymous ? user : null;
+    if (!currentUser) { showOnly("rc-auth"); return; }
+    byId("rc-user").textContent = currentUser.email || currentUser.displayName || "";
+    showOnly("rc-loading");
+    byId("rc-userbar").classList.remove("hidden");
+    try {
+        const mine = await getDoc(doc(db, "artifacts", APP_ID, "public", "data", "recruits", currentUser.uid));
+        if (mine.exists()) { showOnly("rc-already"); return; }
+    } catch (e) { /* sem leitura: segue para o formulario; o envio e validado pelas regras */ }
+    if (!byId("rc-name").value) byId("rc-name").value = currentUser.displayName || "";
+    if (!byId("rc-email").value) byId("rc-email").value = currentUser.email || "";
+    showOnly("rc-form");
+});
+
+let authMode = "login";
+document.querySelectorAll("[data-auth-mode]").forEach(function (b) {
+    b.addEventListener("click", function () {
+        authMode = b.dataset.authMode;
+        document.querySelectorAll("[data-auth-mode]").forEach(function (x) { x.classList.toggle("is-active", x === b); });
+        const signup = authMode === "signup";
+        byId("rc-auth-name-wrap").classList.toggle("hidden", !signup);
+        byId("rc-auth-hint").classList.toggle("hidden", !signup);
+        byId("rc-auth-pass").autocomplete = signup ? "new-password" : "current-password";
+        byId("rc-auth-submit").firstElementChild.textContent = signup ? "Criar conta" : "Entrar";
+        byId("rc-auth-error").classList.add("hidden");
+    });
+});
+
+const authFail = function (msg) { const el = byId("rc-auth-error"); el.textContent = msg; el.classList.remove("hidden"); };
+function authMessage(code) {
+    if (code === "auth/email-already-in-use") return "E-mail já cadastrado. Use \"Já tenho conta\".";
+    if (code === "auth/wrong-password" || code === "auth/user-not-found" || code === "auth/invalid-credential") return "E-mail ou senha incorretos.";
+    if (code === "auth/weak-password" || code === "auth/password-does-not-meet-requirements") return "Senha fraca. Use pelo menos 8 caracteres, com letras e números.";
+    if (code === "auth/too-many-requests") return "Muitas tentativas. Aguarde alguns minutos.";
+    if (code === "auth/invalid-email") return "O e-mail não parece válido.";
+    return "Não foi possível entrar agora. Tente de novo.";
+}
+
+byId("rc-auth-form").addEventListener("submit", async function (e) {
+    e.preventDefault();
+    byId("rc-auth-error").classList.add("hidden");
+    const email = byId("rc-auth-email").value.trim();
+    const pass = byId("rc-auth-pass").value;
+    const btn = byId("rc-auth-submit");
+    btn.disabled = true;
+    try {
+        if (authMode === "login") {
+            await signInWithEmailAndPassword(auth, email, pass);
+        } else {
+            const name = byId("rc-auth-name").value.trim();
+            if (name.length < 3) { authFail("Informe seu nome."); return; }
+            const cred = await createUserWithEmailAndPassword(auth, email, pass);
+            await updateProfile(cred.user, { displayName: name });
+            sendEmailVerification(cred.user, { url: SITE_URL + "/" }).catch(function () { });
+        }
+    } catch (err) {
+        console.error(err && err.code ? err.code : err);
+        authFail(authMessage(err && err.code));
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+byId("rc-auth-reset").addEventListener("click", async function () {
+    const email = byId("rc-auth-email").value.trim();
+    if (!email) return authFail("Digite seu e-mail acima e clique de novo.");
+    try { await sendPasswordResetEmail(auth, email); } catch (err) { /* nao revela se o e-mail existe */ }
+    authFail("Se o e-mail estiver cadastrado, enviamos o link para criar uma nova senha.");
+});
+byId("rc-logout").addEventListener("click", function () { signOut(auth); });
+
 const val = function (id) { const el = byId(id); return el ? el.value.trim() : ""; };
 
 function collectDetails(areas) {
@@ -106,6 +194,7 @@ byId("rc-form").addEventListener("submit", async function (e) {
     e.preventDefault();
     byId("rc-error").classList.add("hidden");
     if (byId("rc-trap").value) return; // robo
+    if (!currentUser) return showOnly("rc-auth");
 
     const matricula = val("rc-mat").replace(/[^0-9A-Za-z]/g, "");
     const zap = val("rc-zap");
@@ -130,14 +219,13 @@ byId("rc-form").addEventListener("submit", async function (e) {
     const btn = byId("rc-submit");
     btn.disabled = true;
     try {
-        await setDoc(doc(db, "artifacts", APP_ID, "public", "data", "recruits", matricula), data);
-        byId("rc-form").classList.add("hidden");
-        byId("rc-done").classList.remove("hidden");
+        await setDoc(doc(db, "artifacts", APP_ID, "public", "data", "recruits", currentUser.uid), data);
+        showOnly("rc-done");
         window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
         console.error(err);
         const denied = err && String(err.code).indexOf("permission-denied") !== -1;
-        fail(denied ? "Já existe uma inscrição com esta matrícula (ou algum campo está fora do tamanho). Se precisar corrigir, fale com a diretoria." : "Não foi possível enviar agora. Tente de novo.");
+        fail(denied ? "A inscrição não foi aceita: você já enviou uma ou algum campo está fora do tamanho. Se precisar corrigir, fale com a diretoria." : "Não foi possível enviar agora. Tente de novo.");
         btn.disabled = false;
     }
 });
