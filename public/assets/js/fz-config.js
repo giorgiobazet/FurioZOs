@@ -62,6 +62,8 @@ export const RECRUIT_AREAS = {
     futsal_f: { label: "Futsal feminino", icon: "fa-futbol", sport: "futsal" },
     volei_m: { label: "Vôlei masculino", icon: "fa-volleyball", sport: "volei" },
     volei_f: { label: "Vôlei feminino", icon: "fa-volleyball", sport: "volei" },
+    bateria: { label: "Bateria", icon: "fa-drum", crowd: true },
+    cheer: { label: "Cheerleader", icon: "fa-star", crowd: true },
     marketing: { label: "Marketing e criação", icon: "fa-palette" },
     eventos: { label: "Eventos e organização", icon: "fa-champagne-glasses" },
     secretaria: { label: "Secretaria (atas e reuniões)", icon: "fa-clipboard-list" }

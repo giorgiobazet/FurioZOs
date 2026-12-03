@@ -211,9 +211,9 @@ service cloud.firestore {
         && optStr(request.resource.data, 'email', 120)
         && optStr(request.resource.data, 'availability', 500)
         && optStr(request.resource.data, 'motivation', 1500)
-        && request.resource.data.areas is list && request.resource.data.areas.size() >= 1 && request.resource.data.areas.size() <= 7
-        && request.resource.data.areas.hasOnly(['futsal_m', 'futsal_f', 'volei_m', 'volei_f', 'marketing', 'eventos', 'secretaria'])
-        && request.resource.data.details is map && request.resource.data.details.keys().size() <= 7
+        && request.resource.data.areas is list && request.resource.data.areas.size() >= 1 && request.resource.data.areas.size() <= 9
+        && request.resource.data.areas.hasOnly(['futsal_m', 'futsal_f', 'volei_m', 'volei_f', 'bateria', 'cheer', 'marketing', 'eventos', 'secretaria'])
+        && request.resource.data.details is map && request.resource.data.details.keys().size() <= 9
         && request.resource.data.status == 'novo'
         && request.resource.data.createdAt == request.time;
       allow update: if isAdmin()

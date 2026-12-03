@@ -22,11 +22,15 @@ const POSITIONS = {
 const LEVELS = ["Nunca joguei em time", "Jogo por diversão", "Já joguei em time/escola", "Já joguei em campeonato federado"];
 const SKILL_LEVELS = ["Iniciante", "Intermediário", "Avançado"];
 const SKILLS = {
+    bateria: ["Surdo", "Caixa", "Repique", "Tamborim", "Chocalho", "Agogô", "Cuíca", "Já toco outro instrumento", "Quero aprender do zero"],
+    cheer: ["Dança", "Ginástica ou acrobacia", "Flexibilidade", "Força para base de pirâmide", "Já fui flyer (sobe nas pirâmides)", "Criação de coreografia", "Animação de torcida", "Quero aprender do zero"],
     marketing: ["Canva", "Photoshop", "Illustrator", "Figma", "Lightroom", "Premiere", "CapCut", "After Effects", "Edição de vídeo no celular", "Fotografia", "Gestão de redes sociais", "Redação de legendas e textos"],
     eventos: ["Planejamento", "Orçamento e controle de gastos", "Logística e montagem", "Produção de festas", "Contato com fornecedores", "Busca de patrocínio", "Divulgação do evento", "Recepção e atendimento", "Liderança de equipe"],
     secretaria: ["Redação de atas", "Anotações rápidas em reunião", "Organização de documentos", "Google Docs, Drive e Planilhas", "Controle de prazos e pendências", "Ofícios e e-mails formais", "Organização de agenda", "Comunicação com a diretoria"]
 };
 const EXP_LABEL = {
+    bateria: "Conte sua experiência com música ou bateria (mesmo que pequena)",
+    cheer: "Conte sua experiência com dança, cheer ou ginástica (mesmo que pequena)",
     marketing: "Conte sua experiência com criação (mesmo que pequena)",
     eventos: "Conte sua experiência com eventos (mesmo que pequena)",
     secretaria: "Conte sua experiência com atas e organização (mesmo que pequena)"
@@ -61,12 +65,14 @@ function detailBlock(key) {
     return '<section class="fz-panel p-6 space-y-4" data-detail="' + key + '"><h2 class="label text-neon"><i class="fa-solid ' + a.icon + ' mr-2"></i>' + esc(a.label) + '</h2>' + body + '</section>';
 }
 
-const areaChips = function (isSport) {
-    return Object.keys(RECRUIT_AREAS).filter(function (k) { return !!RECRUIT_AREAS[k].sport === isSport; })
+const areaGroup = function (a) { return a.sport ? "sport" : a.crowd ? "crowd" : "admin"; };
+const areaChips = function (group) {
+    return Object.keys(RECRUIT_AREAS).filter(function (k) { return areaGroup(RECRUIT_AREAS[k]) === group; })
         .map(function (k) { return chip("areas", k, RECRUIT_AREAS[k].label); }).join("");
 };
-byId("rc-areas-sport").innerHTML = areaChips(true);
-byId("rc-areas-admin").innerHTML = areaChips(false);
+byId("rc-areas-sport").innerHTML = areaChips("sport");
+byId("rc-areas-crowd").innerHTML = areaChips("crowd");
+byId("rc-areas-admin").innerHTML = areaChips("admin");
 
 const selectedAreas = function () {
     return Array.prototype.map.call(document.querySelectorAll('input[name="areas"]:checked'), function (i) { return i.value; });
