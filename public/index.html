@@ -508,6 +508,24 @@
                     <div class="hidden md:flex items-center px-8 label">N.º 001 ↘</div>
                 </div>
 
+                <!-- Provador: guia de medidas para todas as camisas -->
+                <details id="provador" class="fz-panel mb-12">
+                    <summary class="cursor-pointer px-6 py-5 font-sport font-black uppercase text-2xl leading-none hover:text-neon"><i class="fa-solid fa-ruler text-neon mr-2"></i> Provador <span class="label text-smoke ml-2">Descubra o seu tamanho de camisa</span></summary>
+                    <div id="fit-panel" class="border-t border-ash p-6 grid md:grid-cols-2 gap-6">
+                        <div class="space-y-3">
+                            <p class="text-sm text-smoke">Pegue uma camisa que veste bem em você, estique numa superfície plana e meça: <b class="text-bone">largura</b> de uma axila à outra e <b class="text-bone">altura</b> do ombro, junto à gola, até a barra.</p>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div class="col-span-2"><label for="fit-group" class="fz-label">Modelagem</label><select id="fit-group" class="fz-input"></select></div>
+                                <div><label for="fit-width" class="fz-label">Largura (cm)</label><input id="fit-width" type="number" min="20" max="90" inputmode="decimal" class="fz-input" placeholder="52"></div>
+                                <div><label for="fit-height" class="fz-label">Altura (cm)</label><input id="fit-height" type="number" min="30" max="100" inputmode="decimal" class="fz-input" placeholder="73"></div>
+                            </div>
+                            <div id="fit-result" aria-live="polite" class="text-sm"></div>
+                            <p class="text-xs text-smoke">A loja vende de PP a XXG. Para outros tamanhos, fale com a diretoria. As medidas podem variar até 2 cm. A fábrica só troca por defeito de fabricação.</p>
+                        </div>
+                        <div class="overflow-x-auto"><table class="w-full text-xs text-center border border-ash"><thead><tr class="bg-coal text-smoke"><th class="py-1.5 font-normal">Tamanho</th><th class="py-1.5 font-normal">Altura</th><th class="py-1.5 font-normal">Largura</th></tr></thead><tbody id="fit-table" class="divide-y divide-ash"></tbody></table></div>
+                    </div>
+                </details>
+
                 <div id="product-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                 </div>
             </div>

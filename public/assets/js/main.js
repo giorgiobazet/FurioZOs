@@ -1,6 +1,7 @@
 // public/assets/js/main.js
 // Versao 2 (seguranca): pagamentos e pedidos passam a ser processados pelo
 // Cloudflare Worker. O navegador nunca define precos nem status "pago".
+import { SIZE_CHART, recommendSize } from "./provador.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
 import {
     getAuth,
@@ -2703,3 +2704,25 @@ window.FZ = {
 };
 
 bootstrapApp();
+
+// ============================================================================
+// PROVADOR (guia de medidas, vale para todas as camisas)
+// ============================================================================
+function renderFitting() {
+    const group = byId("fit-group").value || "tradicional";
+    const best = recommendSize(group, Number(byId("fit-width").value), Number(byId("fit-height").value));
+    byId("fit-table").innerHTML = SIZE_CHART[group].rows.map(function (r) {
+        return '<tr class="' + (best && best.size === r[0] ? "bg-neon text-ink font-bold" : "") + '"><td class="py-1.5">' + r[0] + '</td><td>' + r[1] + ' cm</td><td>' + r[2] + ' cm</td></tr>';
+    }).join("");
+    byId("fit-result").innerHTML = !best ? '<span class="text-smoke">Digite a largura para ver o tamanho sugerido.</span>'
+        : 'Tamanho sugerido: <b class="text-neon text-lg">' + best.size + '</b>' +
+          (best.far ? '<span class="block text-amber-300">Sua medida ficou longe da tabela. Confirme com a diretoria antes de comprar.</span>' : "");
+}
+
+(function () {
+    const panel = byId("fit-panel");
+    if (!panel) return;
+    byId("fit-group").innerHTML = Object.keys(SIZE_CHART).map(function (k) { return '<option value="' + k + '">' + SIZE_CHART[k].label + '</option>'; }).join("");
+    panel.addEventListener("input", renderFitting);
+    renderFitting();
+})();
