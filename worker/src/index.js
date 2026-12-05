@@ -2,21 +2,23 @@
  * ============================================================================
  * WORKER DE PAGAMENTO - ATLETICA FURIOZOS (Cloudflare Workers)
  * ============================================================================
- * Substitui o antigo proxy aberto do Mercado Pago. Agora o servidor:
+ * Pagamentos pela InfinitePay (checkout hospedado). O servidor:
  *   - exige login (ID token do Firebase, nao anonimo);
  *   - recalcula TODOS os precos a partir do catalogo no Firestore;
  *   - cria o pedido como "Aguardando pagamento" e so confirma apos o
- *     Mercado Pago aprovar (consulta direta na API, com valor conferido);
+ *     InfinitePay confirmar (payment_check, com valor conferido);
  *   - baixa o estoque de pronta entrega uma unica vez (idempotente);
- *   - recebe o webhook do Mercado Pago.
+ *   - recebe o aviso da InfinitePay (o do Mercado Pago so para pedidos antigos).
  *
  * Rotas:
- *   POST /checkout                -> cria pedido + pagamento (PIX ou cartao)
+ *   POST /checkout                -> cria pedido + link de pagamento
  *   GET  /orders/:orderId         -> status do pedido do proprio usuario
- *   POST /webhook/mercadopago     -> notificacoes do Mercado Pago
+ *   POST /webhook/infinitepay     -> aviso de pagamento aprovado
+ *   POST /payments/confirm        -> confirmacao na volta do checkout
+ *   POST /webhook/mercadopago     -> pedidos antigos do Mercado Pago
  *
  * Bilheteria de eventos (PRD_EVENTOS.md):
- *   POST /api/events/checkout          -> reserva vaga no lote + PIX de 10 min
+ *   POST /api/events/checkout          -> reserva vaga no lote + link de 10 min
  *   GET  /api/events/orders/:orderId   -> status do pedido de ingresso
  *   POST /api/webhooks/mercadopago     -> mesmo webhook (aceita os dois caminhos)
  *   POST /api/tickets/transfer         -> transferencia (offer | accept | cancel)
@@ -26,16 +28,18 @@
  *   cron (a cada 2 min)                -> devolve ao lote as reservas vencidas
  *
  * Variaveis (wrangler.toml ou painel): FIREBASE_PROJECT_ID, APP_ID, ALLOWED_ORIGINS,
- *          TRANSFER_CUTOFF_HOURS
- * Secrets: MP_ACCESS_TOKEN, GCP_SA_CLIENT_EMAIL, GCP_SA_PRIVATE_KEY,
+ *          TRANSFER_CUTOFF_HOURS, INFINITEPAY_HANDLE
+ * Secrets: INFINITEPAY_API_KEY, MP_ACCESS_TOKEN, GCP_SA_CLIENT_EMAIL, GCP_SA_PRIVATE_KEY,
  *          MP_WEBHOOK_SECRET (opcional, recomendado),
  *          TICKET_SECRET_KEY (assinatura HMAC dos ingressos)
  * Sem dependencias externas: pode ser colado direto no editor do painel.
  * ============================================================================
  */
 
-import { SHIRT_MODELS, MODEL_LABELS, sizesFor } from "../../public/assets/js/provador.js";
+import { SHIRT_MODELS, MODEL_LABELS, sizesFor, sizeText } from "../../public/assets/js/provador.js";
+// Mercado Pago: so confirma pedidos antigos; as vendas novas vao pela InfinitePay
 const MP_API = "https://api.mercadopago.com";
+const INFINITEPAY_API = "https://api.checkout.infinitepay.io";
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 
@@ -46,15 +50,10 @@ const PRICING_RULES = {
     IMMEDIATE_DELIVERY_FEE: 10.0
 };
 
-const INSTALLMENT_RATES = {
-    1: 0.0498, 2: 0.0750, 3: 0.0920, 4: 0.1080, 5: 0.1230, 6: 0.1380,
-    7: 0.1550, 8: 0.1700, 9: 0.1850, 10: 0.2000, 11: 0.2150, 12: 0.2300
-};
-
 const SIZES = ["PP", "P", "M", "G", "GG", "XG", "XXG"];
 const MAX_QTY_PER_ITEM = 10;
 const MAX_CART_ITEMS = 20;
-const PIX_EXPIRATION_MINUTES = 30;
+const STORE_LINK_HOURS = 24; // validade do link de pagamento da loja
 const CUSTOM_NAME_REGEX = /^[A-Z0-9ÀÁÂÃÄÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝ .'-]*$/;
 
 const STATUS = {
@@ -87,7 +86,8 @@ export default {
         // tela do PIX consulta o status a cada 10 s, por isso o teto e generoso.
         // Camada 1: binding da Cloudflare (compartilhado na localidade).
         // Camada 2: memoria da instancia (vale mesmo sem o binding).
-        const isWebhookPath = url.pathname === "/webhook/mercadopago" || url.pathname === "/api/webhooks/mercadopago";
+        const isInfiniteWebhook = url.pathname === "/webhook/infinitepay";
+        const isWebhookPath = isInfiniteWebhook || url.pathname === "/webhook/mercadopago" || url.pathname === "/api/webhooks/mercadopago";
         if (request.method !== "OPTIONS" && !isWebhookPath) {
             const ip = request.headers.get("CF-Connecting-IP") || "unknown";
             const blocked = !(await bindingAllows(env.IP_LIMITER, "ip:" + ip))
@@ -102,6 +102,9 @@ export default {
         }
 
         try {
+            if (isInfiniteWebhook && request.method === "POST") {
+                return await handleInfiniteWebhook(request, env);
+            }
             if (isWebhookPath && request.method === "POST") {
                 return await handleWebhook(request, env, url);
             }
@@ -117,6 +120,12 @@ export default {
             const orderMatch = url.pathname.match(/^\/orders\/(FZ-[A-Z0-9]{6,20})$/);
             if (orderMatch && request.method === "GET") {
                 return json(await handleOrderStatus(request, env, orderMatch[1]), 200, cors);
+            }
+
+            // Volta do checkout: confirma mesmo que o aviso (webhook) se perca
+            if (url.pathname === "/payments/confirm" && request.method === "POST") {
+                const result = await confirmInfinitePay(env, await readJson(request));
+                return json({ state: result.state }, 200, cors);
             }
 
             // ---- Bilheteria de eventos ----
@@ -183,9 +192,9 @@ async function handleCheckout(request, env, url) {
     const body = await readJson(request);
 
     if (!user.email) throw new HttpError(400, "Sua conta precisa ter um e-mail para pagar.");
+    requireInfinitePay(env);
 
     const customer = validateCustomer(body.customer);
-    const payment = validatePayment(body.payment);
     const catalog = await loadCatalog(env);
     const items = priceItems(body.items, catalog);
 
@@ -193,14 +202,7 @@ async function handleCheckout(request, env, url) {
     for (const it of items) subtotal += it.price * it.quantity;
     subtotal = round2(subtotal);
 
-    let total = subtotal;
-    let installmentFee = 0;
-    let installments = 1;
-    if (payment.method === "card") {
-        installments = payment.installments;
-        total = round2(subtotal / (1 - INSTALLMENT_RATES[installments]));
-        installmentFee = round2(Math.max(0, total - subtotal));
-    }
+    const total = subtotal;
 
     const orderId = newOrderId();
     const nowIso = new Date().toISOString();
@@ -216,10 +218,11 @@ async function handleCheckout(request, env, url) {
         customerMatricula: customer.matricula,
         items: items,
         subtotal: subtotal,
-        installmentFee: installmentFee,
-        installments: installments,
+        installmentFee: 0,
+        installments: 1,
         total: total,
-        paymentMethod: payment.method === "pix" ? "PIX (Mercado Pago)" : "Cartão de Crédito (" + installments + "x)",
+        paymentMethod: "InfinitePay",
+        provider: "infinitepay",
         status: STATUS.PENDING,
         mpPaymentId: "",
         mpStatus: "",
@@ -233,81 +236,34 @@ async function handleCheckout(request, env, url) {
     const orderPath = orderDocPath(env, orderId);
     await fsCreate(env, ordersCollectionPath(env), orderId, order);
 
-    const names = splitName(customerName);
-    const mpBody = {
-        transaction_amount: total,
-        description: "Pedido " + orderId + " - Atletica FurioZOs",
-        external_reference: orderId,
-        notification_url: url.origin + "/webhook/mercadopago",
-        metadata: { order_id: orderId, user_id: user.sub },
-        payer: {
-            email: user.email,
-            first_name: names.first,
-            last_name: names.last,
-            identification: { type: "CPF", number: customer.cpf }
-        }
-    };
-
-    if (payment.method === "pix") {
-        mpBody.payment_method_id = "pix";
-        mpBody.date_of_expiration = mpDate(Date.now() + PIX_EXPIRATION_MINUTES * 60 * 1000);
-    } else {
-        mpBody.token = payment.token;
-        mpBody.installments = installments;
-        mpBody.payment_method_id = payment.paymentMethodId;
-        if (payment.issuerId) mpBody.issuer_id = Number(payment.issuerId);
-    }
-
-    let mpRes;
-    try {
-        mpRes = await mpFetch(env, "/v1/payments", {
-            method: "POST",
-            headers: { "X-Idempotency-Key": orderId },
-            body: JSON.stringify(mpBody)
-        });
-    } catch (e) {
-        await safeCancel(env, orderPath, "erro_comunicacao");
-        throw new HttpError(502, "Não foi possível comunicar com o Mercado Pago. Tente novamente.");
-    }
-
-    if (!mpRes.ok || !mpRes.data || !mpRes.data.id) {
-        const d = mpRes.data || {};
-        await safeCancel(env, orderPath, String(d.status_detail || d.error || "erro_mp"));
-        throw new HttpError(400, String(d.message || "Pagamento não aceito pelo Mercado Pago."), String(d.status_detail || ""));
-    }
-
-    const p = mpRes.data;
-    await fsPatch(env, orderPath, {
-        mpPaymentId: String(p.id),
-        mpStatus: String(p.status || ""),
-        mpStatusDetail: String(p.status_detail || "")
-    });
-
-    const result = await reconcilePayment(env, p);
-    const finalOrder = result ? result.order : Object.assign({}, order, { mpPaymentId: String(p.id) });
-
-    const response = {
+    const checkoutUrl = await createCheckoutLink(env, {
         orderId: orderId,
-        status: finalOrder.status,
-        statusDetail: String(p.status_detail || ""),
-        total: total,
-        order: publicOrder(finalOrder)
-    };
-
-    if (payment.method === "pix") {
-        const tx = p.point_of_interaction && p.point_of_interaction.transaction_data;
-        if (!tx || !tx.qr_code) {
-            await safeCancel(env, orderPath, "pix_sem_qrcode");
-            throw new HttpError(502, "O Mercado Pago não retornou o QR Code do PIX. Tente novamente.");
-        }
-        response.pix = {
-            qrCode: String(tx.qr_code),
-            qrCodeBase64: String(tx.qr_code_base64 || ""),
-            expiresAt: String(p.date_of_expiration || "")
-        };
+        items: items.map(function (it) {
+            const custom = [it.customName, it.customNumber].filter(Boolean).join(" ");
+            return {
+                quantity: it.quantity,
+                price: it.price,
+                description: it.name + (it.size === "Único" ? "" : " - " + sizeText(it)) + (custom ? " - " + custom : "")
+            };
+        }),
+        customer: { name: customerName, email: user.email, phone: customer.phone },
+        redirectUrl: request.headers.get("Origin") + "/?pedido=" + orderId,
+        webhookUrl: url.origin + "/webhook/infinitepay",
+        expiresAtMs: Date.now() + STORE_LINK_HOURS * 3600 * 1000
+    });
+    if (!checkoutUrl) {
+        await safeCancel(env, orderPath, "erro_infinitepay");
+        throw new HttpError(502, "Não foi possível abrir o pagamento na InfinitePay. Tente novamente.");
     }
+    await fsPatch(env, orderPath, { checkoutUrl: checkoutUrl });
 
-    return response;
+    return {
+        orderId: orderId,
+        status: order.status,
+        total: total,
+        checkoutUrl: checkoutUrl,
+        order: publicOrder(Object.assign({}, order, { checkoutUrl: checkoutUrl }))
+    };
 }
 
 // ============================================================================
@@ -321,7 +277,7 @@ async function handleOrderStatus(request, env, orderId) {
     }
 
     let order = docSnap.data;
-    if (order.mpPaymentId && FINAL_STATUSES.indexOf(order.status) === -1) {
+    if (order.provider !== "infinitepay" && order.mpPaymentId && FINAL_STATUSES.indexOf(order.status) === -1) {
         const mp = await mpFetch(env, "/v1/payments/" + encodeURIComponent(order.mpPaymentId), { method: "GET" });
         if (mp.ok && mp.data) {
             const r = await reconcilePayment(env, mp.data);
@@ -330,6 +286,101 @@ async function handleOrderStatus(request, env, orderId) {
     }
 
     return { orderId: orderId, status: order.status, order: publicOrder(order) };
+}
+
+// ============================================================================
+// INFINITEPAY (checkout hospedado: https://www.infinitepay.io/checkout-documentacao)
+// ============================================================================
+function requireInfinitePay(env) {
+    // A chave e obrigatoria: sem ela nao ha validade do link nem repasse da taxa ao cliente
+    if (!env.INFINITEPAY_HANDLE || !env.INFINITEPAY_API_KEY) {
+        throw new HttpError(503, "O pagamento ainda não foi configurado pela diretoria.");
+    }
+}
+
+async function infiniteFetch(env, path, body) {
+    try {
+        const res = await fetch(INFINITEPAY_API + path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Api-Key": env.INFINITEPAY_API_KEY },
+            body: JSON.stringify(Object.assign({ handle: env.INFINITEPAY_HANDLE }, body))
+        });
+        const data = await res.json().catch(function () { return null; });
+        if (!res.ok) console.error("InfinitePay " + path + " " + res.status + ": " + JSON.stringify(data).slice(0, 300));
+        return { ok: res.ok, data: data };
+    } catch (e) {
+        console.error("InfinitePay " + path + ":", e && e.message ? e.message : e);
+        return { ok: false, data: null };
+    }
+}
+
+// Devolve a URL de pagamento, ou null se a InfinitePay nao gerou o link
+async function createCheckoutLink(env, opts) {
+    const res = await infiniteFetch(env, "/links", {
+        order_nsu: opts.orderId,
+        redirect_url: opts.redirectUrl,
+        webhook_url: opts.webhookUrl,
+        items: opts.items.map(function (it) {
+            return { quantity: it.quantity, price: Math.round(it.price * 100), description: sanitizeText(it.description, 100) };
+        }),
+        customer: {
+            name: opts.customer.name,
+            email: opts.customer.email,
+            phone_number: opts.customer.phone ? "+55" + opts.customer.phone.replace(/\D/g, "") : undefined
+        },
+        options: {
+            assured_installments: 0, // a taxa de parcelamento e do cliente
+            single_payment: true,
+            valid_until: new Date(opts.expiresAtMs).toISOString()
+        }
+    });
+    const d = res.data || {};
+    const link = String(d.url || d.checkout_url || d.link || "");
+    return res.ok && /^https:\/\/([a-z0-9-]+\.)*infinitepay\.(io|com\.br)\//i.test(link) ? link : null;
+}
+
+// O aviso nao tem assinatura: o pagamento so vale depois de confirmado no payment_check
+async function confirmInfinitePay(env, data) {
+    data = data || {};
+    const orderId = String(data.order_nsu || "");
+    const tx = String(data.transaction_nsu || "");
+    const slug = String(data.invoice_slug || data.slug || "");
+    if (!/^(FZ|EV)-[A-Z0-9]{6,20}$/.test(orderId) || !/^[A-Za-z0-9-]{8,64}$/.test(tx) || !/^[A-Za-z0-9_-]{1,100}$/.test(slug)) {
+        return { state: "invalid" };
+    }
+    const isTicket = orderId.indexOf("EV-") === 0;
+    const snap = await fsGet(env, isTicket ? ticketOrderDocPath(env, orderId) : orderDocPath(env, orderId));
+    if (!snap || snap.data.provider !== "infinitepay") return { state: "invalid" };
+
+    const res = await infiniteFetch(env, "/payment_check", { order_nsu: orderId, transaction_nsu: tx, slug: slug });
+    if (!res.ok || !res.data) return { state: "retry" };
+    if (res.data.success !== true || res.data.paid !== true) return { state: "unpaid" };
+
+    const installments = Number(res.data.installments || 1);
+    const payment = {
+        id: tx,
+        status: "approved",
+        status_detail: String(res.data.capture_method || ""),
+        currency_id: "BRL",
+        transaction_amount: Number(res.data.amount) / 100, // valor cobrado, sem a taxa paga pelo cliente
+        external_reference: orderId,
+        method: res.data.capture_method === "pix" ? "PIX (InfinitePay)" : "Cartão " + installments + "x (InfinitePay)"
+    };
+    if (isTicket) await reconcileTicketPayment(env, payment);
+    else await reconcilePayment(env, payment);
+    return { state: "paid" };
+}
+
+async function handleInfiniteWebhook(request, env) {
+    let body = null;
+    try {
+        body = await readJson(request);
+    } catch (e) {
+        return new Response("invalid body", { status: 400 });
+    }
+    const state = (await confirmInfinitePay(env, body)).state;
+    // fora de 2xx a InfinitePay reenvia o aviso
+    return new Response(state, { status: state === "retry" || state === "unpaid" ? 400 : 200 });
 }
 
 // ============================================================================
@@ -456,12 +507,13 @@ async function reconcilePayment(env, payment) {
             updatedAtISO: nowIso
         };
         const mustApplyStock = next === STATUS.PAID && !order.stockApplied;
+        if (payment.method) patch.paymentMethod = payment.method;
         if (next === STATUS.PAID) {
             patch.paidAtISO = String(payment.date_approved || nowIso);
             patch.stockApplied = true;
         }
         if (!amountOk) {
-            patch.adminNote = "Valor recebido diverge do total do pedido. Conferir no Mercado Pago.";
+            patch.adminNote = "Valor recebido diverge do total do pedido. Conferir no app de pagamento.";
         }
 
         // Precondicao updateTime: se outro processo atualizou antes, relemos
@@ -531,27 +583,6 @@ function validateCustomer(c) {
     if (phone.length < 10 || phone.length > 11) throw new HttpError(400, "WhatsApp inválido. Informe o DDD.");
 
     return { matricula: matricula, cpf: cpf, phone: formatPhone(phone) };
-}
-
-function validatePayment(p) {
-    p = p || {};
-    if (p.method === "pix") return { method: "pix" };
-
-    if (p.method === "card") {
-        const installments = Number(p.installments);
-        if (!Number.isInteger(installments) || !INSTALLMENT_RATES[installments]) {
-            throw new HttpError(400, "Quantidade de parcelas inválida.");
-        }
-        const token = String(p.token || "");
-        if (!/^[A-Za-z0-9]{16,64}$/.test(token)) throw new HttpError(400, "Token do cartão inválido.");
-        const paymentMethodId = String(p.paymentMethodId || "");
-        if (!/^[a-z_]{2,30}$/.test(paymentMethodId)) throw new HttpError(400, "Bandeira do cartão inválida.");
-        const issuerId = p.issuerId ? String(p.issuerId) : "";
-        if (issuerId && !/^\d{1,12}$/.test(issuerId)) throw new HttpError(400, "Emissor do cartão inválido.");
-        return { method: "card", installments: installments, token: token, paymentMethodId: paymentMethodId, issuerId: issuerId };
-    }
-
-    throw new HttpError(400, "Forma de pagamento inválida.");
 }
 
 function priceItems(rawItems, catalog) {
@@ -675,11 +706,6 @@ function formatPhone(d) {
     return "(" + d.slice(0, 2) + ") " + d.slice(2, 6) + "-" + d.slice(6);
 }
 
-function splitName(fullName) {
-    const parts = String(fullName).trim().split(/\s+/);
-    return { first: parts[0] || "Aluno", last: parts.slice(1).join(" ") || "FurioZOs" };
-}
-
 function sanitizeText(value, max) {
     return String(value || "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, max);
 }
@@ -694,11 +720,6 @@ function newOrderId() {
     let out = "";
     for (const b of bytes) out += alphabet[b % alphabet.length];
     return "FZ-" + out;
-}
-
-// Data no fuso de Brasilia, formato aceito pelo Mercado Pago
-function mpDate(ms) {
-    return new Date(ms - 3 * 3600 * 1000).toISOString().replace("Z", "-03:00");
 }
 
 // ============================================================================
@@ -1259,6 +1280,7 @@ async function handleEventCheckout(request, env, url) {
     }
     if (!user.email) throw new HttpError(400, "Sua conta precisa ter um e-mail para comprar.");
     requireTicketSecret(env);
+    requireInfinitePay(env);
 
     const body = await readJson(request);
     const eventId = String(body.eventId || "");
@@ -1288,7 +1310,7 @@ async function handleEventCheckout(request, env, url) {
         return row.data.status === TORDER.RESERVED && Number(row.data.expiresAtMs || 0) + RESERVATION_GRACE_MS > Date.now();
     }).length;
     if (open >= MAX_OPEN_RESERVATIONS) {
-        throw new HttpError(409, "Você já tem " + open + " compras aguardando o PIX. Pague uma delas ou espere expirarem (10 minutos).", "too_many_open");
+        throw new HttpError(409, "Você já tem " + open + " compras aguardando pagamento. Pague uma delas ou espere expirarem (10 minutos).", "too_many_open");
     }
 
     const isMember = await isMemberUser(env, user.sub);
@@ -1358,6 +1380,7 @@ async function handleEventCheckout(request, env, url) {
             customerCpf: maskCpfPartial(buyer.cpf),
             customerMatricula: buyer.matricula,
             status: TORDER.RESERVED,
+            provider: "infinitepay",
             expiresAtMs: expiresAtMs,
             expiresAtISO: new Date(expiresAtMs).toISOString(),
             mpPaymentId: "",
@@ -1416,50 +1439,21 @@ async function handleEventCheckout(request, env, url) {
         throw new HttpError(409, "Muita gente comprando ao mesmo tempo. Tente de novo em alguns segundos.", "busy");
     }
 
-    // ---- PIX no Mercado Pago (10 minutos) ----
-    const names = splitName(order.customerName);
-    const mpBody = {
-        transaction_amount: order.total,
-        description: "Ingresso " + order.orderId + " - " + sanitizeText(order.eventTitle, 60),
-        external_reference: order.orderId,
-        notification_url: url.origin + "/api/webhooks/mercadopago",
-        metadata: { order_id: order.orderId, user_id: user.sub, event_id: eventId, ticket_ids: order.ticketIds.join(",") },
-        payment_method_id: "pix",
-        date_of_expiration: mpDate(expiresAtMs),
-        payer: {
-            email: user.email,
-            first_name: names.first,
-            last_name: names.last,
-            identification: { type: "CPF", number: buyer.cpf }
-        }
-    };
-
-    let mpRes = null;
-    try {
-        mpRes = await mpFetch(env, "/v1/payments", {
-            method: "POST",
-            headers: { "X-Idempotency-Key": order.orderId },
-            body: JSON.stringify(mpBody)
-        });
-    } catch (e) {
-        mpRes = null;
-    }
-
-    const p = mpRes && mpRes.ok && mpRes.data && mpRes.data.id ? mpRes.data : null;
-    const tx = p && p.point_of_interaction && p.point_of_interaction.transaction_data;
-    if (!p || !tx || !tx.qr_code) {
-        const d = (mpRes && mpRes.data) || {};
-        await releaseReservation(env, order.orderId, TORDER.CANCELLED, String(d.status_detail || d.error || "erro_mp"));
-        if (!mpRes) throw new HttpError(502, "Não foi possível comunicar com o Mercado Pago. Tente novamente.");
-        throw new HttpError(p ? 502 : 400, String(d.message || "O Mercado Pago não gerou o PIX. Tente novamente."), String(d.status_detail || ""));
-    }
-
-    await fsPatch(env, ticketOrderDocPath(env, order.orderId), {
-        mpPaymentId: String(p.id),
-        mpStatus: String(p.status || ""),
-        mpStatusDetail: String(p.status_detail || "")
+    // ---- Link de pagamento na InfinitePay (mesmo prazo da reserva) ----
+    const checkoutUrl = await createCheckoutLink(env, {
+        orderId: order.orderId,
+        items: [{ quantity: order.quantity, price: order.unitPrice, description: "Ingresso " + order.eventTitle + " - " + order.batchName }],
+        customer: { name: order.customerName, email: user.email, phone: order.customerPhone },
+        redirectUrl: request.headers.get("Origin") + "/?pedido=" + order.orderId,
+        webhookUrl: url.origin + "/webhook/infinitepay",
+        expiresAtMs: expiresAtMs
     });
-    order.mpPaymentId = String(p.id);
+    if (!checkoutUrl) {
+        await releaseReservation(env, order.orderId, TORDER.CANCELLED, "erro_infinitepay");
+        throw new HttpError(502, "Não foi possível abrir o pagamento na InfinitePay. Tente novamente.");
+    }
+    await fsPatch(env, ticketOrderDocPath(env, order.orderId), { checkoutUrl: checkoutUrl });
+    order.checkoutUrl = checkoutUrl;
 
     return {
         orderId: order.orderId,
@@ -1467,11 +1461,7 @@ async function handleEventCheckout(request, env, url) {
         total: order.total,
         expiresAtMs: expiresAtMs,
         order: publicTicketOrder(order),
-        pix: {
-            qrCode: String(tx.qr_code),
-            qrCodeBase64: String(tx.qr_code_base64 || ""),
-            expiresAt: new Date(expiresAtMs).toISOString()
-        }
+        checkoutUrl: checkoutUrl
     };
 }
 
@@ -1518,7 +1508,7 @@ async function sweepExpiredReservations(env, filter) {
         if (handled++ >= 30) break;
 
         try {
-            if (o.mpPaymentId) {
+            if (o.provider !== "infinitepay" && o.mpPaymentId) {
                 const mp = await mpFetch(env, "/v1/payments/" + encodeURIComponent(o.mpPaymentId), { method: "GET" });
                 if (mp.ok && mp.data && String(mp.data.status) === "approved") {
                     await reconcileTicketPayment(env, mp.data);
@@ -1544,10 +1534,12 @@ async function handleTicketOrderStatus(request, env, orderId) {
     let snap = await fsGet(env, path);
     if (!snap || snap.data.userId !== user.sub) throw new HttpError(404, "Pedido não encontrado.");
 
-    if (snap.data.status === TORDER.RESERVED && snap.data.mpPaymentId) {
-        const mp = await mpFetch(env, "/v1/payments/" + encodeURIComponent(snap.data.mpPaymentId), { method: "GET" });
-        if (mp.ok && mp.data) await reconcileTicketPayment(env, mp.data);
-        snap = (await fsGet(env, path)) || snap;
+    if (snap.data.status === TORDER.RESERVED) {
+        if (snap.data.provider !== "infinitepay" && snap.data.mpPaymentId) {
+            const mp = await mpFetch(env, "/v1/payments/" + encodeURIComponent(snap.data.mpPaymentId), { method: "GET" });
+            if (mp.ok && mp.data) await reconcileTicketPayment(env, mp.data);
+            snap = (await fsGet(env, path)) || snap;
+        }
         if (snap.data.status === TORDER.RESERVED && Number(snap.data.expiresAtMs || 0) + RESERVATION_GRACE_MS < Date.now()) {
             await releaseReservation(env, orderId, TORDER.EXPIRED, "pix_expirado");
             snap = (await fsGet(env, path)) || snap;
@@ -1593,7 +1585,7 @@ async function reconcileTicketPayment(env, payment) {
                 if (order.status === TORDER.REVIEW) return { order: order };
                 const review = Object.assign({}, mpFields, {
                     status: TORDER.REVIEW,
-                    adminNote: "Valor recebido diverge do total do pedido. Conferir no Mercado Pago."
+                    adminNote: "Valor recebido diverge do total do pedido. Conferir no app de pagamento."
                 });
                 const writes = [wUpdate(env, path, review, { updateTime: snap.updateTime })];
                 if (order.status === TORDER.RESERVED) {

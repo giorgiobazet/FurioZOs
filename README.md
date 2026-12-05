@@ -15,7 +15,7 @@ Site oficial da **Atlética FurioZOs (A.U UERJ-ZO)**: uma loja online com cadast
 
 - **Front-end:** HTML, CSS e JavaScript
 - **Back-end/infra:** Firebase (Hosting, Firestore e Authentication)
-- **Pagamentos:** Mercado Pago, integrado por meio de um Cloudflare Worker
+- **Pagamentos:** InfinitePay (checkout hospedado), integrada por meio de um Cloudflare Worker
 
 ## Estrutura
 

@@ -29,7 +29,7 @@ import {
 import Swiper from "https://cdn.jsdelivr.net/npm/swiper@11.2.10/swiper-bundle.min.mjs";
 
 // ============================================================================
-// 1. CONFIGURACOES DO FIREBASE E MERCADO PAGO (VIA CLOUDFLARE WORKER)
+// 1. CONFIGURACOES DO FIREBASE E PAGAMENTO (INFINITEPAY VIA CLOUDFLARE WORKER)
 // ============================================================================
 const appId = "furiozos-app";
 const CURRENCY_PREFIX = "R\x24 ";
@@ -57,24 +57,8 @@ const PRICING_RULES = {
     BATCH_MIN_GOAL: 20
 };
 
-const INSTALLMENT_RATES = {
-    1: 0.0498,
-    2: 0.0750,
-    3: 0.0920,
-    4: 0.1080,
-    5: 0.1230,
-    6: 0.1380,
-    7: 0.1550,
-    8: 0.1700,
-    9: 0.1850,
-    10: 0.2000,
-    11: 0.2150,
-    12: 0.2300
-};
-
-const MERCADO_PAGO_CONFIG = {
+const PAYMENT_CONFIG = {
     workerUrl: "https://furiozos-pagamento.bblackgamerbr.workers.dev",
-    publicKey: "APP_USR-a170c9dc-cc2d-476b-a20b-df9d0dc4a747",
     atleticaWhatsapp: "5521978251441",
     atleticaEmail: "atleticafuriozos@gmail.com"
 };
@@ -95,7 +79,6 @@ const PRODUCT_STATUSES = ["disponivel", "em_breve", "esgotado"];
 let app = null;
 let db = null;
 let auth = null;
-let mpInstance = null;
 
 try {
     app = initializeApp(firebaseConfig);
@@ -104,14 +87,6 @@ try {
     auth.languageCode = "pt-BR"; // e-mails do Firebase (verificacao, senha) em portugues
 } catch (err) {
     console.error("Erro ao inicializar Firebase:", err);
-}
-
-try {
-    if (typeof window.MercadoPago !== "undefined") {
-        mpInstance = new window.MercadoPago(MERCADO_PAGO_CONFIG.publicKey, { locale: "pt-BR" });
-    }
-} catch (err) {
-    console.warn("SDK Mercado Pago:", err);
 }
 
 // ============================================================================
@@ -228,9 +203,6 @@ let selectedSize = null;
 let selectedFit = null;
 let selectedVariant = null;
 let selectedDeliveryMode = "lote";
-let selectedPaymentMethod = "pix";
-let activeOrderId = null;
-let pixPollingInterval = null;
 let authMode = "login";
 const confirmedOrderIds = new Set();
 
@@ -347,21 +319,6 @@ function maskPhone(val) {
 
 function maskMatricula(val) {
     return String(val ? val : "").replace(/\D/g, "").slice(0, 12);
-}
-
-function maskCard(val) {
-    const d = String(val ? val : "").replace(/\D/g, "").slice(0, 16);
-    const parts = [];
-    for (let i = 0; i < d.length; i += 4) {
-        parts.push(d.slice(i, i + 4));
-    }
-    return parts.join(" ");
-}
-
-function maskExpiry(val) {
-    const d = String(val ? val : "").replace(/\D/g, "").slice(0, 4);
-    if (d.length <= 2) return d;
-    return d.slice(0, 2) + "/" + d.slice(2, 4);
 }
 
 // ============================================================================
@@ -1010,145 +967,11 @@ window.updateQuantity = async function (cartItemId, delta) {
 };
 
 // ============================================================================
-// 7. CHECKOUT, PARCELAMENTO 12X E INTEGRACAO MERCADO PAGO VIA WORKER
+// 7. CHECKOUT: PAGINA DE PAGAMENTO DA INFINITEPAY VIA WORKER
 // ============================================================================
-function buildInstallmentsDropdown(baseSubtotal) {
-    const select = byId("card-installments");
-    if (!select) return;
-
-    const optionsHTML = [];
-    for (let i = 1; i <= 12; i++) {
-        const rate = INSTALLMENT_RATES[i] ? INSTALLMENT_RATES[i] : 0.05;
-        const totalWithFee = Number((baseSubtotal / (1 - rate)).toFixed(2));
-        const installmentVal = Number((totalWithFee / i).toFixed(2));
-        const label = i + "x de " + formatPrice(installmentVal) + " (Total: " + formatPrice(totalWithFee) + ")";
-        optionsHTML.push('<option value="' + i + '" data-total="' + totalWithFee + '">' + label + '</option>');
-    }
-    select.innerHTML = optionsHTML.join("");
-}
-
-function updateCheckoutTotalsUI() {
-    const baseSubtotal = getCartBaseSubtotal();
-    const subtotalEl = byId("checkout-subtotal-display");
-    const feeRow = byId("checkout-fee-row");
-    const feeDisplay = byId("checkout-fee-display");
-    const totalDisplay = byId("checkout-total-display");
-    const summaryText = byId("checkout-installment-summary");
-
-    if (subtotalEl) subtotalEl.textContent = formatPrice(baseSubtotal);
-
-    if (selectedPaymentMethod === "pix") {
-        if (feeRow) {
-            feeRow.classList.add("hidden");
-            feeRow.classList.remove("flex");
-        }
-        if (totalDisplay) totalDisplay.textContent = formatPrice(baseSubtotal);
-        if (summaryText) summaryText.textContent = "À vista no PIX (Sem taxas extras)";
-    } else {
-        const select = byId("card-installments");
-        const rawInst = select ? select.value : "1";
-        const installments = parseInt(rawInst, 10) ? parseInt(rawInst, 10) : 1;
-        const rate = INSTALLMENT_RATES[installments] ? INSTALLMENT_RATES[installments] : 0.0498;
-        const finalCardTotal = Number((baseSubtotal / (1 - rate)).toFixed(2));
-        const feeAmount = Math.max(0, finalCardTotal - baseSubtotal);
-        const perInstallment = Number((finalCardTotal / installments).toFixed(2));
-
-        if (feeRow) {
-            feeRow.classList.remove("hidden");
-            feeRow.classList.add("flex");
-        }
-        if (feeDisplay) feeDisplay.textContent = "+ " + formatPrice(feeAmount);
-        if (totalDisplay) totalDisplay.textContent = formatPrice(finalCardTotal);
-        if (summaryText) summaryText.textContent = "Em " + installments + "x de " + formatPrice(perInstallment) + " no Cartão";
-    }
-}
-
-window.selectPaymentMethod = function (method) {
-    selectedPaymentMethod = (method === "card" || method === "cartao") ? "card" : "pix";
-    const tabPix = byId("tab-pay-pix");
-    const tabCard = byId("tab-pay-card");
-    const panelPix = byId("payment-pix-panel");
-    const panelCard = byId("payment-card-panel");
-    const btnSubmit = byId("btn-submit-payment");
-    const qrBox = byId("pix-qrcode-box");
-
-    if (selectedPaymentMethod === "pix") {
-        if (tabPix) tabPix.classList.add("is-active");
-        if (tabCard) tabCard.classList.remove("is-active");
-        if (panelPix) panelPix.classList.remove("hidden");
-        if (panelCard) panelCard.classList.add("hidden");
-        if (btnSubmit) {
-            btnSubmit.textContent = "Gerar QR Code PIX";
-            if (qrBox && !qrBox.classList.contains("hidden")) {
-                btnSubmit.classList.add("hidden");
-            } else {
-                btnSubmit.classList.remove("hidden");
-            }
-        }
-    } else {
-        if (tabCard) tabCard.classList.add("is-active");
-        if (tabPix) tabPix.classList.remove("is-active");
-        if (panelCard) panelCard.classList.remove("hidden");
-        if (panelPix) panelPix.classList.add("hidden");
-        if (btnSubmit) {
-            btnSubmit.classList.remove("hidden");
-            btnSubmit.textContent = "Pagar com Cartão";
-        }
-    }
-    updateCheckoutTotalsUI();
-};
-
-// Detecta automaticamente a bandeira (payment_method_id) e banco emissor (issuer_id) pelo BIN do cartao
-async function detectCardMethodAndIssuer(cardNumber) {
-    const bin = String(cardNumber ? cardNumber : "").replace(/\D/g, "").slice(0, 6);
-    try {
-        if (mpInstance && bin.length >= 6) {
-            const methods = await mpInstance.getPaymentMethods({ bin: bin });
-            if (methods && methods.results && methods.results.length > 0) {
-                const first = methods.results[0];
-                return {
-                    paymentMethodId: first.id,
-                    issuerId: (first.issuer && first.issuer.id) ? first.issuer.id : undefined
-                };
-            }
-        }
-    } catch (e) {
-        console.warn("Fallback BIN:", e);
-    }
-
-    // Fallback por prefixo caso o SDK nao retorne a bandeira
-    if (/^4/.test(bin)) return { paymentMethodId: "visa", issuerId: undefined };
-    if (/^(5[1-5]|2[2-7])/.test(bin)) return { paymentMethodId: "master", issuerId: undefined };
-    if (/^3[47]/.test(bin)) return { paymentMethodId: "amex", issuerId: undefined };
-    if (/^(606282|3841)/.test(bin)) return { paymentMethodId: "hipercard", issuerId: undefined };
-    return { paymentMethodId: "elo", issuerId: undefined };
-}
-
-function translateMpRejectReason(statusDetail, rawMessage) {
-    const map = {
-        "cc_rejected_bad_filled_card_number": "Número do cartão inválido.",
-        "cc_rejected_bad_filled_date": "Data de validade incorreta.",
-        "cc_rejected_bad_filled_other": "Verifique os dados digitados do cartão.",
-        "cc_rejected_bad_filled_security_code": "Código CVV inválido.",
-        "cc_rejected_blacklist": "Cartão bloqueado por segurança.",
-        "cc_rejected_call_for_authorize": "O banco emissor exige autorização para esta compra.",
-        "cc_rejected_card_disabled": "Este cartão está desativado. Ative-o no app do banco.",
-        "cc_rejected_duplicated_payment": "Pagamento duplicado detectado. Aguarde alguns minutos.",
-        "cc_rejected_high_risk": "Recusado pelo antifraude (Nota: o Mercado Pago bloqueia compras usando o mesmo CPF/cartão do dono da conta).",
-        "cc_rejected_insufficient_amount": "Saldo ou limite insuficiente no cartão.",
-        "cc_rejected_invalid_installments": "O cartão não aceita essa quantidade de parcelas.",
-        "cc_rejected_max_attempts": "Limite de tentativas excedido. Tente outro cartão."
-    };
-    if (statusDetail && map[statusDetail]) return map[statusDetail];
-    if (rawMessage && String(rawMessage).toLowerCase().indexOf("payer") !== -1) {
-        return "O Mercado Pago não permite que o titular da conta pague para si mesmo. Teste com o CPF de outra pessoa!";
-    }
-    return rawMessage ? String(rawMessage) : "Transação não autorizada pela operadora.";
-}
-
 // Chamada autenticada ao Worker (envia o ID token do Firebase)
 async function callWorker(path, method, bodyObj) {
-    const baseUrl = String(MERCADO_PAGO_CONFIG.workerUrl ? MERCADO_PAGO_CONFIG.workerUrl : "").replace(/\/+$/, "");
+    const baseUrl = String(PAYMENT_CONFIG.workerUrl ? PAYMENT_CONFIG.workerUrl : "").replace(/\/+$/, "");
     if (!baseUrl) {
         return { ok: false, status: 400, data: { message: "URL do Worker de pagamento não configurada." } };
     }
@@ -1189,39 +1012,6 @@ function buildCheckoutItems() {
             quantity: Number(item.quantity)
         };
     });
-}
-
-function stopPixPolling() {
-    if (pixPollingInterval) {
-        clearInterval(pixPollingInterval);
-        pixPollingInterval = null;
-    }
-}
-
-async function checkOrderStatus(orderId, silent) {
-    if (!orderId) return;
-    try {
-        const res = await callWorker("/orders/" + encodeURIComponent(orderId), "GET", null);
-        const status = res.data ? res.data.status : "";
-
-        if (res.ok && status === ORDER_STATUS.PAID) {
-            stopPixPolling();
-            const statusInd = byId("pix-status-indicator");
-            if (statusInd) {
-                statusInd.innerHTML = '<i class="fa-solid fa-circle-check text-[#ccff00]"></i> Pagamento Aprovado pelo Banco!';
-            }
-            await handleOrderConfirmed(res.data.order);
-        } else if (res.ok && (status === ORDER_STATUS.CANCELLED || status === ORDER_STATUS.REJECTED)) {
-            stopPixPolling();
-            showToast("Este PIX expirou ou foi cancelado. Gere um novo código.", "error");
-            if (byId("pix-qrcode-box")) byId("pix-qrcode-box").classList.add("hidden");
-            if (byId("btn-submit-payment")) byId("btn-submit-payment").classList.remove("hidden");
-        } else if (!silent) {
-            showToast("O banco ainda aguarda a confirmação do PIX. Assim que pagar no app do banco, aguarde alguns segundos!", "error");
-        }
-    } catch (err) {
-        if (!silent) showToast("Verificando status com o Mercado Pago...", "error");
-    }
 }
 
 function upsertOrderLocally(order) {
@@ -1265,7 +1055,7 @@ function buildOrderReceiptMessage(order) {
         "🐸 *CONFIRMAÇÃO DE PEDIDO - ATLÉTICA FURIOZOS*",
         "━━━━━━━━━━━━━━━━━━━━",
         "*Pedido:* #" + order.orderId,
-        "*Transação MP:* " + txId,
+        "*Transação:* " + txId,
         "*Aluno:* " + order.customerName,
         "*Matrícula UERJ:* " + order.customerMatricula,
         "*CPF:* " + order.customerCpf,
@@ -1323,7 +1113,7 @@ function showOrderReceiptModal(order) {
     const msgText = buildOrderReceiptMessage(order);
     const waBtn = byId("btn-receipt-whatsapp");
     if (waBtn) {
-        waBtn.href = "https://wa.me/" + MERCADO_PAGO_CONFIG.atleticaWhatsapp + "?text=" + encodeURIComponent(msgText);
+        waBtn.href = "https://wa.me/" + PAYMENT_CONFIG.atleticaWhatsapp + "?text=" + encodeURIComponent(msgText);
     }
 
     const emailBtn = byId("btn-receipt-email");
@@ -1331,7 +1121,7 @@ function showOrderReceiptModal(order) {
         emailBtn.onclick = function () {
             const subject = "Confirmação de Pedido #" + order.orderId + " - Atlética FurioZOs";
             window.location.href = "mailto:" + encodeURIComponent(order.customerEmail ? order.customerEmail : "") +
-                "?cc=" + encodeURIComponent(MERCADO_PAGO_CONFIG.atleticaEmail) +
+                "?cc=" + encodeURIComponent(PAYMENT_CONFIG.atleticaEmail) +
                 "&subject=" + encodeURIComponent(subject) +
                 "&body=" + encodeURIComponent(msgText);
         };
@@ -1340,7 +1130,7 @@ function showOrderReceiptModal(order) {
     showModal("receipt");
 }
 
-// Chamado SOMENTE depois que o Worker confirmou o pagamento no Mercado Pago
+// Chamado SOMENTE depois que o Worker confirmou o pagamento na InfinitePay
 async function handleOrderConfirmed(order) {
     if (!order || !order.orderId || confirmedOrderIds.has(order.orderId)) return;
     confirmedOrderIds.add(order.orderId);
@@ -1361,14 +1151,64 @@ async function handleOrderConfirmed(order) {
     }, 250);
 }
 
-async function handleOrderUnderReview(order) {
-    if (order) upsertOrderLocally(order);
-    cart = [];
-    await saveCartData();
-    updateCartUI();
-    closeModal("checkout");
-    showToast("Pagamento em análise pelo Mercado Pago. Acompanhe em Meu Perfil > Pedidos.");
+// Volta da pagina de pagamento: ?pedido=...&transaction_nsu=...&slug=...
+// O Worker confere na InfinitePay; nada vindo da URL e tratado como pago aqui.
+let paymentReturn = readPaymentReturn();
+
+function readPaymentReturn() {
+    const url = new URL(window.location.href);
+    const orderId = url.searchParams.get("pedido") || "";
+    if (!/^(FZ|EV)-[A-Z0-9]{6,20}$/.test(orderId)) return null;
+
+    const data = {
+        order_nsu: orderId,
+        transaction_nsu: url.searchParams.get("transaction_nsu") || "",
+        slug: url.searchParams.get("slug") || ""
+    };
+    ["pedido", "transaction_nsu", "slug", "receipt_url", "order_nsu", "capture_method"].forEach(function (key) {
+        url.searchParams.delete(key);
+    });
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+
+    const confirmed = fetch(PAYMENT_CONFIG.workerUrl + "/payments/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data)
+    }).then(function (res) { return res.json(); }).then(function (body) { return body.state; })
+        .catch(function () { return ""; });
+    return { orderId: orderId, confirmed: confirmed };
 }
+
+async function resumePaymentReturn() {
+    if (!paymentReturn) return;
+    if (!isRegisteredUser()) {
+        showToast("Entre na sua conta para ver o pedido #" + paymentReturn.orderId + ".");
+        return;
+    }
+    const current = paymentReturn;
+    paymentReturn = null;
+    const paid = (await current.confirmed) === "paid";
+    const pendingText = "Ainda não recebemos a confirmação do pagamento. Acompanhe em Meu Perfil.";
+
+    if (current.orderId.indexOf("EV-") === 0) {
+        showToast(paid ? "Pagamento confirmado! Seu ingresso está em Meus ingressos." : pendingText);
+        window.FZ.openProfileTab("ingressos");
+        return;
+    }
+    try {
+        const res = await callWorker("/orders/" + encodeURIComponent(current.orderId), "GET", null);
+        if (res.ok && res.data.status === ORDER_STATUS.PAID) {
+            await handleOrderConfirmed(res.data.order);
+            return;
+        }
+    } catch (err) {
+        console.warn("Retorno do pagamento:", err);
+    }
+    showToast(pendingText);
+}
+
+// Voltar do navegador depois do redirecionamento: recarrega para destravar os botoes
+window.addEventListener("pageshow", function (e) { if (e.persisted) window.location.reload(); });
 
 // ============================================================================
 // 9. PERSISTENCIA FIRESTORE + BACKUP LOCAL SEGURO
@@ -1925,7 +1765,6 @@ function showModal(type) {
 }
 
 function closeModal(type) {
-    if (type === "checkout") stopPixPolling();
     const backdrop = byId("modal-backdrop");
     const sidebar = byId("cart-sidebar");
     const pair = getModalElements(type);
@@ -2100,8 +1939,6 @@ function bindAllEvents() {
     ["checkout-matricula", "profile-matricula", "auth-matricula"].forEach(function (id) {
         on(id, "input", function (e) { e.target.value = maskMatricula(e.target.value); });
     });
-    on("card-number", "input", function (e) { e.target.value = maskCard(e.target.value); });
-    on("card-expiry", "input", function (e) { e.target.value = maskExpiry(e.target.value); });
 
     on("custom-name-input", "input", sanitizeCustomInputs);
     on("custom-number-input", "input", sanitizeCustomInputs);
@@ -2270,7 +2107,6 @@ function bindAllEvents() {
 
     const handleLogout = async function () {
         try {
-            stopPixPolling();
             if (auth) await signOut(auth);
             userProfile = { name: "", matricula: "", cpf: "", phone: "" };
             isAdminUser = false;
@@ -2387,35 +2223,20 @@ function bindAllEvents() {
     });
 
     function openCheckout() {
-        stopPixPolling();
-        activeOrderId = null;
         refreshCartPrices();
-        const baseSubtotal = getCartBaseSubtotal();
-        buildInstallmentsDropdown(baseSubtotal);
+        const subtotalText = formatPrice(getCartBaseSubtotal());
+        if (byId("checkout-subtotal-display")) byId("checkout-subtotal-display").textContent = subtotalText;
+        if (byId("checkout-total-display")) byId("checkout-total-display").textContent = subtotalText;
 
         if (userProfile.matricula && byId("checkout-matricula")) byId("checkout-matricula").value = userProfile.matricula;
         if (userProfile.cpf && byId("checkout-cpf")) byId("checkout-cpf").value = userProfile.cpf;
         if (userProfile.phone && byId("checkout-phone")) byId("checkout-phone").value = userProfile.phone;
 
-        if (byId("pix-qrcode-box")) byId("pix-qrcode-box").classList.add("hidden");
-        if (byId("btn-submit-payment")) byId("btn-submit-payment").classList.remove("hidden");
-
-        window.selectPaymentMethod("pix");
         closeCartSidebar();
         showModal("checkout");
     }
 
-    on("card-installments", "change", updateCheckoutTotalsUI);
-
-    on("btn-copy-pix", "click", function () {
-        const input = byId("pix-copia-cola");
-        if (input) {
-            navigator.clipboard.writeText(input.value);
-            showToast("Código PIX Copia e Cola copiado!");
-        }
-    });
-
-    // Submit Checkout (PIX e Cartao via Cloudflare Worker)
+    // Submit Checkout: o Worker cria o pedido e devolve a pagina de pagamento
     on("checkout-form", "submit", async function (e) {
         e.preventDefault();
         if (cart.length === 0) return;
@@ -2461,151 +2282,29 @@ function bindAllEvents() {
         const customerPayload = { name: fallbackName.trim(), matricula: matricula, cpf: cpf, phone: phone };
         const itemsPayload = buildCheckoutItems();
 
-        if (selectedPaymentMethod === "pix") {
-            if (btnSubmit) {
-                btnSubmit.disabled = true;
-                btnSubmit.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Gerando PIX Oficial...';
-            }
+        const resetButton = function () {
+            if (!btnSubmit) return;
+            btnSubmit.disabled = false;
+            btnSubmit.textContent = "Ir para o pagamento";
+        };
+        if (btnSubmit) {
+            btnSubmit.disabled = true;
+            btnSubmit.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Abrindo pagamento...';
+        }
 
-            try {
-                const res = await callWorker("/checkout", "POST", {
-                    items: itemsPayload,
-                    customer: customerPayload,
-                    payment: { method: "pix" }
-                });
-
-                const pix = res.data ? res.data.pix : null;
-                if (!res.ok || !pix || !pix.qrCode) {
-                    const detailMsg = translateMpRejectReason(res.data ? res.data.statusDetail : "", res.data ? res.data.message : "");
-                    showToast("Não foi possível gerar o PIX: " + detailMsg, "error");
-                    return;
-                }
-
-                activeOrderId = res.data.orderId;
-                if (byId("checkout-total-display")) byId("checkout-total-display").textContent = formatPrice(res.data.total);
-
-                const qrImgEl = byId("pix-qr-img");
-                if (qrImgEl) {
-                    if (pix.qrCodeBase64) {
-                        qrImgEl.src = "data:image/png;base64," + pix.qrCodeBase64;
-                        qrImgEl.classList.remove("hidden");
-                    } else {
-                        // Sem imagem: use apenas o Copia e Cola (nao enviamos o codigo a terceiros)
-                        qrImgEl.removeAttribute("src");
-                        qrImgEl.classList.add("hidden");
-                    }
-                }
-
-                if (byId("pix-copia-cola")) byId("pix-copia-cola").value = pix.qrCode;
-                if (byId("pix-qrcode-box")) byId("pix-qrcode-box").classList.remove("hidden");
-                if (btnSubmit) btnSubmit.classList.add("hidden");
-                showToast("QR Code PIX oficial gerado! Escaneie ou use o Copia e Cola no seu banco.");
-
-                stopPixPolling();
-                pixPollingInterval = setInterval(function () {
-                    checkOrderStatus(activeOrderId, true);
-                }, 10000);
-
-                const verifyBtn = byId("btn-verify-pix-now");
-                if (verifyBtn) {
-                    verifyBtn.onclick = function () {
-                        checkOrderStatus(activeOrderId, false);
-                    };
-                }
-            } catch (err) {
-                console.error("Erro PIX Mercado Pago:", err);
-                showToast("Erro de conexão com o servidor de pagamento. Tente novamente.", "error");
-            } finally {
-                if (btnSubmit) {
-                    btnSubmit.disabled = false;
-                    btnSubmit.textContent = "Gerar QR Code PIX";
-                }
-            }
-        } else {
-            const cardNumber = byId("card-number") ? byId("card-number").value.replace(/\D/g, "") : "";
-            const cardHolder = byId("card-holder") ? byId("card-holder").value.trim() : "";
-            const cardExpiry = byId("card-expiry") ? byId("card-expiry").value.trim() : "";
-            const cardCvv = byId("card-cvv") ? byId("card-cvv").value.replace(/\D/g, "") : "";
-            const rawInst = byId("card-installments") ? byId("card-installments").value : "1";
-            const installments = parseInt(rawInst ? rawInst : "1", 10);
-
-            const expParts = cardExpiry.split("/");
-            const expMonth = expParts[0];
-            const expYearShort = expParts[1];
-            if (cardNumber.length < 13 || !cardHolder || !expMonth || !expYearShort || cardCvv.length < 3) {
-                showToast("Preencha todos os dados do cartão corretamente.", "error");
+        try {
+            const res = await callWorker("/checkout", "POST", { items: itemsPayload, customer: customerPayload });
+            if (!res.ok || !res.data.checkoutUrl) {
+                showToast(res.data.message ? res.data.message : "Não foi possível abrir o pagamento. Tente novamente.", "error");
+                resetButton();
                 return;
             }
-
-            if (btnSubmit) {
-                btnSubmit.disabled = true;
-                btnSubmit.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Processando Cartão...';
-            }
-
-            try {
-                if (!mpInstance && typeof window.MercadoPago !== "undefined") {
-                    mpInstance = new window.MercadoPago(MERCADO_PAGO_CONFIG.publicKey, { locale: "pt-BR" });
-                }
-                if (!mpInstance) {
-                    showToast("SDK do Mercado Pago ainda carregando. Tente novamente.", "error");
-                    return;
-                }
-
-                // 1. Identifica a bandeira (visa, master, elo, etc.) e banco emissor pelos 6 primeiros digitos
-                const binInfo = await detectCardMethodAndIssuer(cardNumber);
-
-                // 2. Gera o Token seguro do cartao via SDK Mercado Pago (o numero nunca vai ao nosso servidor)
-                const expYearFull = expYearShort.length === 2 ? ("20" + expYearShort) : expYearShort;
-                const tokenResponse = await mpInstance.createCardToken({
-                    cardNumber: cardNumber,
-                    cardholderName: cardHolder,
-                    cardExpirationMonth: expMonth,
-                    cardExpirationYear: expYearFull,
-                    securityCode: cardCvv,
-                    identificationType: "CPF",
-                    identificationNumber: cpf
-                });
-
-                if (!tokenResponse || !tokenResponse.id) {
-                    showToast("Dados do cartão inválidos. Verifique número, validade e CVV.", "error");
-                    return;
-                }
-
-                // 3. O Worker recalcula o total, cria o pedido e cobra no Mercado Pago
-                const res = await callWorker("/checkout", "POST", {
-                    items: itemsPayload,
-                    customer: customerPayload,
-                    payment: {
-                        method: "card",
-                        token: tokenResponse.id,
-                        installments: installments,
-                        paymentMethodId: binInfo.paymentMethodId,
-                        issuerId: binInfo.issuerId ? String(binInfo.issuerId) : ""
-                    }
-                });
-
-                if (!res.ok) {
-                    showToast("Pagamento não processado: " + translateMpRejectReason(res.data ? res.data.statusDetail : "", res.data ? res.data.message : ""), "error");
-                    return;
-                }
-
-                const status = res.data.status;
-                if (status === ORDER_STATUS.PAID) {
-                    await handleOrderConfirmed(res.data.order);
-                } else if (status === ORDER_STATUS.REVIEW || status === ORDER_STATUS.PENDING) {
-                    await handleOrderUnderReview(res.data.order);
-                } else {
-                    showToast("Cartão recusado: " + translateMpRejectReason(res.data.statusDetail, ""), "error");
-                }
-            } catch (cardErr) {
-                console.error("Erro no processamento do cartão:", cardErr);
-                showToast("Não foi possível validar o cartão. Verifique o número, validade e CVV.", "error");
-            } finally {
-                if (btnSubmit) {
-                    btnSubmit.disabled = false;
-                    btnSubmit.textContent = "Pagar com Cartão";
-                }
-            }
+            // O carrinho so e limpo depois da confirmacao do pagamento
+            window.location.assign(res.data.checkoutUrl);
+        } catch (err) {
+            console.error("Checkout:", err);
+            showToast("Erro de conexão com o servidor de pagamento. Tente novamente.", "error");
+            resetButton();
         }
     });
 
@@ -2633,7 +2332,7 @@ function bindAllEvents() {
 
             const finRow = {};
             finRow["ID Pedido"] = order.orderId ? order.orderId : "";
-            finRow["ID Transação MP"] = order.mpPaymentId ? order.mpPaymentId : "";
+            finRow["ID Transação"] = order.mpPaymentId ? order.mpPaymentId : "";
             finRow["Data"] = dateStr;
             finRow["Aluno"] = order.customerName ? order.customerName : "";
             finRow["Matrícula UERJ"] = matriculaStr;
@@ -2727,6 +2426,7 @@ async function bootstrapApp() {
             document.dispatchEvent(new CustomEvent("fz:auth"));
             await loadCartData();
             await loadInitialData();
+            await resumePaymentReturn();
         });
     } else {
         await loadInitialData();
@@ -2737,7 +2437,7 @@ async function bootstrapApp() {
 // precisa reaproveitar da loja, sem duplicar login, mascaras e chamadas ao Worker.
 window.FZ = {
     appId: appId,
-    workerUrl: MERCADO_PAGO_CONFIG.workerUrl,
+    workerUrl: PAYMENT_CONFIG.workerUrl,
     get auth() { return auth; },
     get db() { return db; },
     get user() { return isRegisteredUser() ? currentUser : null; },

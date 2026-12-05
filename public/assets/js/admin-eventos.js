@@ -17,8 +17,8 @@ auth.languageCode = "pt-BR";
 
 const STATUS_LABEL = { draft: "Rascunho", published: "Publicado", paused: "Pausado", finished: "Encerrado" };
 const STATUS_CLASS = { draft: "border-ash text-smoke", published: "bg-neon text-ink border-neon", paused: "border-amber-400/60 text-amber-300", finished: "border-ash text-smoke line-through" };
-const ORDER_LABEL = { paid: "Pago", reserved: "Aguardando PIX", expired: "Expirado", cancelled: "Cancelado", refunded: "Estornado", review: "Em análise" };
-const DEFAULT_FEE_PERCENT = 0.99; // taxa do PIX no Mercado Pago (ajustavel no painel)
+const ORDER_LABEL = { paid: "Pago", reserved: "Aguardando pagamento", expired: "Expirado", cancelled: "Cancelado", refunded: "Estornado", review: "Em análise" };
+const DEFAULT_FEE_PERCENT = 0.99; // media estimada: PIX e gratis na InfinitePay, cartao cobra mais (ajustavel no painel)
 
 const state = {
     user: null,
@@ -322,14 +322,14 @@ function dashboardHtml(ev) {
                 (active ? '<span class="label text-neon shrink-0"><i class="fa-solid fa-circle-check"></i></span>'
                     : '<button type="button" data-activate-batch="' + esc(b.id) + '" class="label border border-neon/60 text-neon px-3 py-2 hover:bg-neon hover:text-ink transition-colors shrink-0">Virar para este</button>') +
             '</div>' + bar(total ? ((sold + reserved) / total) * 100 : 0) +
-            '<p class="text-xs text-smoke">' + sold + ' vendidos • ' + reserved + ' aguardando PIX • ' + Math.max(0, total - sold - reserved) + ' livres de ' + total + '</p></div>';
+            '<p class="text-xs text-smoke">' + sold + ' vendidos • ' + reserved + ' aguardando pagamento • ' + Math.max(0, total - sold - reserved) + ' livres de ' + total + '</p></div>';
     }).join("") || '<p class="text-sm text-smoke border border-dashed border-ash p-4">Nenhum lote. Crie na aba Lotes para abrir as vendas.</p>';
 
     return '<div class="space-y-6">' +
         (m.reviewOrders ? '<p class="text-sm border border-amber-400/40 bg-amber-400/10 text-amber-200 px-4 py-3"><i class="fa-solid fa-triangle-exclamation mr-1"></i> ' + m.reviewOrders + ' pedido(s) com aviso para conferir na aba Vendas.</p>' : "") +
         '<div class="grid grid-cols-2 xl:grid-cols-4 gap-3">' +
             kpi("Ingressos emitidos", String(m.totalSold), m.paidTickets + " pagos • " + m.courtesies + " cortesias") +
-            kpi("Receita bruta", money(m.gross), "PIX confirmados") +
+            kpi("Receita bruta", money(m.gross), "Pagamentos confirmados") +
             kpi("Receita líquida", money(m.net), "após " + String(state.finance.feePercent).replace(".", ",") + "% de taxa (" + money(m.fee) + ")", "text-neon") +
             kpi("Resultado", money(m.balance), "líquido − custos", m.balance >= 0 ? "text-neon" : "text-red-300") +
         '</div>' +
@@ -485,7 +485,7 @@ function batchesHtml(ev) {
                     (sold === 0 && reserved === 0 ? '<button type="button" data-delete-batch="' + esc(x.id) + '" aria-label="Excluir lote" class="label border border-ash text-smoke px-3 py-2 hover:border-red-400 hover:text-red-300 transition-colors"><i class="fa-solid fa-trash"></i></button>' : "") +
                 '</div></div>' +
             bar(total ? ((sold + reserved) / total) * 100 : 0) +
-            '<p class="text-xs text-smoke">' + sold + ' vendidos • ' + reserved + ' aguardando PIX • limite ' + total + '</p></div>';
+            '<p class="text-xs text-smoke">' + sold + ' vendidos • ' + reserved + ' aguardando pagamento • limite ' + total + '</p></div>';
     }).join("") || '<p class="text-sm text-smoke border border-dashed border-ash p-4">Nenhum lote ainda.</p>';
 
     const products = state.products.map(function (p) {

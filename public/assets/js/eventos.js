@@ -1,7 +1,7 @@
 // public/assets/js/eventos.js
 // Bilheteria da Atletica FurioZOs (PRD_EVENTOS.md, Milestone 2):
 //   - vitrine de eventos e pagina do evento (barra de ocupacao do lote);
-//   - compra por PIX com reserva de 10 minutos (o Worker define preco e vaga);
+//   - compra na InfinitePay com reserva de 10 minutos (o Worker define preco e vaga);
 //   - carteira "Meus ingressos": QR Code, transferencia e PDF.
 // Reaproveita login, mascaras e chamadas ao Worker da loja via window.FZ.
 import {
@@ -44,8 +44,7 @@ const state = {
     unsubTickets: null,
     openTicketId: null,
     ticketView: "entrada",
-    offerCodes: new Map(),  // ticketId -> codigo gerado nesta sessao
-    pix: null               // { orderId, expiresAtMs, timer, poll, unsub, done }
+    offerCodes: new Map()   // ticketId -> codigo gerado nesta sessao
 };
 
 // ============================================================================
@@ -110,7 +109,6 @@ function closeOverlay(id) {
     if (!el || el.classList.contains("hidden")) return;
     el.classList.add("hidden");
     el.classList.remove("flex");
-    if (id === "ticket-pix-modal") stopPix(true);
     if (id === "event-modal") {
         state.openEventId = null;
         setEventParam(null);
@@ -224,7 +222,7 @@ function saleInfo(entry) {
         info.note = "A diretoria pausou as vendas por enquanto.";
     } else if (info.left <= 0) {
         info.label = "Lote esgotado";
-        info.note = "Se alguém não pagar o PIX, a vaga volta em alguns minutos.";
+        info.note = "Se alguém não pagar, a vaga volta em alguns minutos.";
     } else {
         info.canBuy = true;
         if (info.pct >= 90) info.label = "Últimos ingressos";
@@ -396,7 +394,7 @@ function openEvent(eventId) {
                                 '<span id="ev-qty" class="w-12 text-center font-mono font-semibold text-lg">1</span>' +
                                 '<button type="button" data-ev-qty="1" aria-label="Aumentar" class="w-11 h-11 text-bone hover:bg-neon hover:text-ink transition-colors"><i class="fa-solid fa-plus"></i></button>' +
                             '</div></div>' +
-                        '<div class="text-right"><span class="fz-label !mb-1">Total no PIX</span><span id="ev-total" class="font-mono font-semibold text-3xl text-neon tracking-tight"></span>' +
+                        '<div class="text-right"><span class="fz-label !mb-1">Total</span><span id="ev-total" class="font-mono font-semibold text-3xl text-neon tracking-tight"></span>' +
                             '<span id="ev-member-note" class="hidden label text-neon mt-1">Preço de sócio aplicado</span></div>' +
                     '</div>' +
 
@@ -408,10 +406,10 @@ function openEvent(eventId) {
                             '<input type="text" id="ev-matricula" inputmode="numeric" maxlength="12" placeholder="Matrícula UERJ (opcional)" class="fz-input font-mono" value="' + esc(profile.matricula || "") + '">' +
                         '</div>' +
                         '<input type="tel" id="ev-phone" maxlength="15" placeholder="WhatsApp com DDD (opcional)" class="fz-input" value="' + esc(profile.phone || "") + '">' +
-                        '<p class="text-xs text-smoke">O CPF vai só para o Mercado Pago gerar o PIX. No ingresso ele aparece mascarado. Comprando mais de um, todos saem no seu nome e você transfere depois.</p>' +
+                        '<p class="text-xs text-smoke">Pagamento por PIX ou cartão na página segura da InfinitePay (parcelado tem acréscimo). Você tem 10 minutos para pagar. No ingresso o CPF aparece mascarado. Comprando mais de um, todos saem no seu nome e você transfere depois.</p>' +
                         '<p id="ev-buy-error" class="hidden text-sm text-red-300 border border-red-400/40 bg-red-400/10 px-3 py-2"></p>' +
                         '<button type="submit" id="ev-buy-btn" class="btn-razor btn-razor--solid w-full">' +
-                            '<span class="flex items-center gap-2"><i class="fa-brands fa-pix"></i> <span id="ev-buy-label">Gerar PIX</span></span><span class="arrow">→</span>' +
+                            '<span class="flex items-center gap-2"><i class="fa-solid fa-lock"></i> <span id="ev-buy-label">Ir para o pagamento</span></span><span class="arrow">→</span>' +
                         '</button>' +
                     '</form>' +
                 '</div>' +
@@ -467,7 +465,7 @@ function updateEventLive() {
     btn.disabled = !info.canBuy || busy;
     btn.classList.toggle("opacity-50", !info.canBuy);
     btn.classList.toggle("cursor-not-allowed", !info.canBuy);
-    if (!busy) byId("ev-buy-label").textContent = info.canBuy ? (FZ.user ? "Gerar PIX" : "Entrar e comprar") : info.label;
+    if (!busy) byId("ev-buy-label").textContent = info.canBuy ? (FZ.user ? "Ir para o pagamento" : "Entrar e comprar") : info.label;
 }
 
 function setBuyError(message) {
@@ -502,6 +500,7 @@ async function submitPurchase() {
     btn.disabled = true;
     byId("ev-buy-label").textContent = "Reservando sua vaga...";
 
+    let redirecting = false;
     try {
         if (!(await FZ.isEmailVerified())) {
             FZ.openVerifyModal();
@@ -513,149 +512,20 @@ async function submitPurchase() {
             kind: state.selection.kind,
             customer: { name: name, cpf: cpf, matricula: matricula, phone: phone }
         });
-        if (!res.ok) {
+        if (!res.ok || !res.data.checkoutUrl) {
             setBuyError(res.data && res.data.message ? res.data.message : "Não foi possível reservar agora. Tente de novo.");
             return;
         }
-        openPix(res.data);
+        redirecting = true;
+        window.location.assign(res.data.checkoutUrl);
     } catch (err) {
         console.error("Compra de ingresso:", err);
         setBuyError("Falha de conexão. Verifique sua internet e tente de novo.");
     } finally {
-        delete btn.dataset.busy;
-        updateEventLive();
-    }
-}
-
-// ============================================================================
-// PIX COM TIMER DE 10 MINUTOS
-// ============================================================================
-function stopPix(silent) {
-    const p = state.pix;
-    if (!p) return;
-    if (p.timer) clearInterval(p.timer);
-    if (p.poll) clearInterval(p.poll);
-    if (p.unsub) p.unsub();
-    state.pix = null;
-    if (silent && !p.done) {
-        FZ.showToast("Sua vaga continua reservada até o PIX expirar. Se pagar, o ingresso aparece em Meus ingressos.");
-    }
-}
-
-function openPix(data) {
-    stopPix(false);
-    const body = byId("ticket-pix-body");
-    if (!body) return;
-    const order = data.order || {};
-    const expiresAtMs = Number(data.expiresAtMs || Date.now() + 10 * 60 * 1000);
-    const qrImg = data.pix && data.pix.qrCodeBase64 ? "data:image/png;base64," + data.pix.qrCodeBase64 : "";
-
-    body.innerHTML =
-        '<div id="pix-live" class="space-y-4">' +
-            '<div class="flex items-center justify-between text-xs bg-amber-400/10 text-amber-300 px-3 py-2 border border-amber-400/30 font-bold">' +
-                '<span class="flex items-center gap-2"><i class="fa-solid fa-spinner fa-spin"></i> Aguardando o pagamento...</span>' +
-                '<span id="tpix-timer" class="font-mono text-base">10:00</span>' +
-            '</div>' +
-            '<div class="ev-bar ev-bar--thin"><span id="tpix-progress" style="width:100%"></span></div>' +
-            (qrImg ? '<img src="' + esc(qrImg) + '" alt="QR Code do PIX" class="w-56 h-56 mx-auto p-3 bg-white border-4 border-neon">' : "") +
-            '<div><label for="tpix-code" class="fz-label">PIX copia e cola</label>' +
-                '<div class="flex gap-2"><input type="text" id="tpix-code" readonly class="fz-input !text-xs font-mono select-all" value="' + esc(data.pix ? data.pix.qrCode : "") + '">' +
-                '<button type="button" id="tpix-copy" class="bg-neon text-ink px-4 label font-bold shrink-0 hover:bg-bone transition-colors"><i class="fa-solid fa-copy mr-1"></i> Copiar</button></div></div>' +
-            '<div class="border border-ash p-3 text-sm flex justify-between gap-3"><span class="text-smoke min-w-0 break-words">' + esc(order.quantity || 1) + '× ' + esc(order.kind === "combo" ? "Combo festa" : "Ingresso") + ' • ' + esc(order.eventTitle || "") + '</span>' +
-                '<span class="font-mono font-semibold text-neon shrink-0">' + money(data.total) + '</span></div>' +
-            '<button type="button" id="tpix-check" class="w-full border border-teal-400/60 text-teal-300 hover:bg-teal-400 hover:text-ink py-3 label font-bold transition-colors"><i class="fa-solid fa-rotate mr-1"></i> Já paguei! Verificar agora</button>' +
-            '<p class="text-xs text-smoke text-center">Sua vaga fica travada por 10 minutos. Depois disso ela volta para o lote.</p>' +
-        '</div>';
-
-    const p = { orderId: data.orderId, expiresAtMs: expiresAtMs, done: false, expiredShown: false, timer: null, poll: null, unsub: null };
-    state.pix = p;
-
-    const tick = function () {
-        const left = Math.max(0, p.expiresAtMs - Date.now());
-        const timerEl = byId("tpix-timer");
-        const bar = byId("tpix-progress");
-        if (timerEl) timerEl.textContent = pad2(Math.floor(left / 60000)) + ":" + pad2(Math.floor((left % 60000) / 1000));
-        if (bar) bar.style.width = Math.max(0, Math.min(100, (left / (10 * 60 * 1000)) * 100)) + "%";
-        if (left <= 0 && !p.done && !p.expiredShown) {
-            p.expiredShown = true;
-            checkTicketOrder(true);
-            renderPixResult("expired");
+        if (!redirecting) {
+            delete btn.dataset.busy;
+            updateEventLive();
         }
-    };
-    tick();
-    p.timer = setInterval(tick, 1000);
-
-    // Tempo real: o Worker marca o pedido como pago quando o webhook chega
-    try {
-        p.unsub = onSnapshot(doc(FZ.db, "artifacts", FZ.appId, "public", "data", "ticketOrders", data.orderId), function (snap) {
-            if (snap.exists()) handleOrderStatus(snap.data().status);
-        }, function (err) { console.warn("Pedido de ingresso:", err && err.code ? err.code : err); });
-    } catch (e) { console.warn(e); }
-
-    // Rede de seguranca: pede ao Worker para conferir no Mercado Pago
-    p.poll = setInterval(function () { checkTicketOrder(true); }, 10000);
-
-    openOverlay("ticket-pix-modal");
-}
-
-async function checkTicketOrder(silent) {
-    const p = state.pix;
-    if (!p) return;
-    try {
-        const res = await FZ.callWorker("/api/events/orders/" + encodeURIComponent(p.orderId), "GET");
-        if (res.ok && res.data) {
-            handleOrderStatus(res.data.status);
-            if (!silent && res.data.status === "reserved") FZ.showToast("Ainda não recebemos o pagamento. Assim que cair, esta tela atualiza sozinha.");
-        } else if (!silent) {
-            FZ.showToast(res.data && res.data.message ? res.data.message : "Não foi possível verificar agora.", "error");
-        }
-    } catch (e) {
-        if (!silent) FZ.showToast("Falha de conexão ao verificar o pagamento.", "error");
-    }
-}
-
-function handleOrderStatus(status) {
-    const p = state.pix;
-    if (!p || p.done) return;
-    if (status === "paid") {
-        p.done = true;
-        renderPixResult("paid");
-    } else if (status === "review") {
-        p.done = true;
-        renderPixResult("review");
-    } else if (status === "expired" || status === "cancelled") {
-        if (!p.expiredShown) {
-            p.expiredShown = true;
-            renderPixResult("expired");
-        }
-    }
-}
-
-function renderPixResult(kind) {
-    const body = byId("ticket-pix-body");
-    const p = state.pix;
-    if (!body || !p) return;
-    if (kind !== "expired") {
-        if (p.timer) clearInterval(p.timer);
-        if (p.poll) clearInterval(p.poll);
-    }
-    const box = function (icon, tone, title, text, btnId, btnLabel) {
-        return '<div class="text-center space-y-4 py-4">' +
-            '<div class="w-16 h-16 ' + tone + ' flex items-center justify-center text-3xl mx-auto"><i class="fa-solid ' + icon + '"></i></div>' +
-            '<h3 class="font-sport font-black uppercase text-4xl leading-none">' + title + '</h3>' +
-            '<p class="text-sm text-bone/80 leading-relaxed">' + text + '</p>' +
-            '<button type="button" id="' + btnId + '" class="btn-razor btn-razor--solid w-full !text-base"><span>' + btnLabel + '</span><span class="arrow">→</span></button>' +
-        '</div>';
-    };
-    if (kind === "paid") {
-        body.innerHTML = box("fa-check", "bg-neon text-ink", 'Ingresso <span class="text-neon">garantido</span>',
-            "Pagamento confirmado. Seu QR Code já está na sua conta, em Meus ingressos.", "tpix-wallet", "Ver meus ingressos");
-    } else if (kind === "review") {
-        body.innerHTML = box("fa-magnifying-glass", "bg-amber-400 text-ink", "Pagamento em análise",
-            "Recebemos um valor diferente do esperado. A diretoria vai conferir e falar com você.", "tpix-close", "Entendi");
-    } else {
-        body.innerHTML = box("fa-hourglass-end", "bg-ash text-bone", "O tempo acabou",
-            "O PIX expirou e a vaga voltou para o lote. Se você pagou no último instante, o ingresso aparece em Meus ingressos em alguns minutos.", "tpix-close", "Tentar de novo");
     }
 }
 
@@ -1101,16 +971,6 @@ function bindEvents() {
             copyText(window.location.origin + "/?evento=" + encodeURIComponent(state.openEventId || ""), "Link do evento copiado!");
             return;
         }
-        if (target.closest("#tpix-copy")) { copyText(byId("tpix-code").value, "Código PIX copiado!"); return; }
-        if (target.closest("#tpix-check")) { checkTicketOrder(false); return; }
-        if (target.closest("#tpix-close")) { closeOverlay("ticket-pix-modal"); return; }
-        if (target.closest("#tpix-wallet")) {
-            closeOverlay("ticket-pix-modal");
-            closeOverlay("event-modal");
-            FZ.openProfileTab("ingressos");
-            return;
-        }
-
         const ticketBtn = target.closest("[data-ticket-open]");
         if (ticketBtn) { openTicket(ticketBtn.getAttribute("data-ticket-open")); return; }
 
@@ -1138,7 +998,7 @@ function bindEvents() {
 
     document.addEventListener("keydown", function (e) {
         if (e.key !== "Escape") return;
-        const order = ["ticket-modal", "transfer-accept-modal", "ticket-pix-modal", "event-modal"];
+        const order = ["ticket-modal", "transfer-accept-modal", "event-modal"];
         for (let i = 0; i < order.length; i++) {
             const el = byId(order[i]);
             if (el && !el.classList.contains("hidden")) { closeOverlay(order[i]); break; }
@@ -1162,8 +1022,8 @@ if (FZ && FZ.db) {
     // So no ambiente local: permite simular dados para testar as telas
     if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
         window.__fzEventosDebug = {
-            state: state, renderEventsGrid: renderEventsGrid, openEvent: openEvent, openPix: openPix,
-            handleOrderStatus: handleOrderStatus, renderWallet: renderWallet, openTicket: openTicket,
+            state: state, renderEventsGrid: renderEventsGrid, openEvent: openEvent,
+            renderWallet: renderWallet, openTicket: openTicket,
             exportTicketPdf: exportTicketPdf
         };
     }

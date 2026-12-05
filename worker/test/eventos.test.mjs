@@ -1,5 +1,5 @@
-// Teste local do Worker (loja + bilheteria) com Firestore e Mercado Pago
-// simulados em memoria. Nao toca em producao.
+// Teste local do Worker (loja + bilheteria) com Firestore, InfinitePay e
+// Mercado Pago (pedidos antigos) simulados em memoria. Nao toca em producao.
 //   node worker/test/eventos.test.mjs
 import assert from "node:assert/strict";
 import { webcrypto as wc } from "node:crypto";
@@ -176,10 +176,34 @@ function fakeMp(url, init) {
     return new Response("{}", { status: 404 });
 }
 
+// ---------------------------------------------------------------- InfinitePay falsa
+const links = new Map();  // order_nsu -> corpo enviado ao /links
+const paidTx = new Map(); // transaction_nsu -> resposta do payment_check
+let txSeq = 0;
+let linksDown = false;
+function fakeInfinite(url, init) {
+    const b = JSON.parse(init.body);
+    assert.equal(b.handle, "furiozos-teste");
+    assert.equal(init.headers["X-Api-Key"], "inchk_teste");
+    const reply = (data, status) => new Response(JSON.stringify(data), { status: status || 200 });
+    if (url.endsWith("/links")) {
+        if (linksDown) return reply({ message: "erro" }, 500);
+        links.set(b.order_nsu, b);
+        return reply({ url: "https://checkout.infinitepay.io/furiozos-teste/" + b.order_nsu });
+    }
+    if (url.endsWith("/payment_check")) {
+        const p = paidTx.get(b.transaction_nsu);
+        return reply(p && p.order_nsu === b.order_nsu ? p : { success: true, paid: false });
+    }
+    return reply({}, 404);
+}
+const linkAmount = (orderId) => links.get(orderId).items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+
 globalThis.fetch = async function (url, init) {
     url = String(url);
     if (url.startsWith("https://firestore.googleapis.com/")) return fakeFirestore(url, init);
     if (url.startsWith("https://api.mercadopago.com")) return fakeMp(url, init);
+    if (url.startsWith("https://api.checkout.infinitepay.io/")) return fakeInfinite(url, init);
     if (url.includes("securetoken@system.gserviceaccount.com")) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200, headers: { "Cache-Control": "max-age=3600" } });
     if (url.startsWith("https://identitytoolkit.googleapis.com/")) {
         if (globalThis.__lookupDown) return new Response("{}", { status: 403 });
@@ -195,7 +219,7 @@ globalThis.fetch = async function (url, init) {
 // ---------------------------------------------------------------- utilitarios
 const env = {
     FIREBASE_PROJECT_ID: PROJECT, APP_ID: "furiozos-app", ALLOWED_ORIGINS: ORIGIN,
-    MP_ACCESS_TOKEN: "TEST", GCP_SA_CLIENT_EMAIL: "sa@test", GCP_SA_PRIVATE_KEY: saPem,
+    MP_ACCESS_TOKEN: "TEST", INFINITEPAY_HANDLE: "furiozos-teste", INFINITEPAY_API_KEY: "inchk_teste", GCP_SA_CLIENT_EMAIL: "sa@test", GCP_SA_PRIVATE_KEY: saPem,
     TICKET_SECRET_KEY: "chave-de-teste-bem-comprida-0123456789", TRANSFER_CUTOFF_HOURS: "6"
 };
 let ipSeq = 0;
@@ -211,6 +235,31 @@ async function webhook(paymentId, status, path) {
     payments.get(String(paymentId)).status = status;
     const res = await worker.fetch(new Request("https://worker.test" + (path || "/api/webhooks/mercadopago") + "?type=payment&data.id=" + paymentId, { method: "POST", body: "{}" }), env);
     return res.status;
+}
+// Registra o pagamento na InfinitePay falsa e devolve o que o aviso/retorno manda
+function approve(orderId, extra) {
+    const tx = "tx-" + String(++txSeq).padStart(8, "0");
+    paidTx.set(tx, Object.assign({ order_nsu: orderId, success: true, paid: true, amount: linkAmount(orderId), installments: 1, capture_method: "pix" }, extra || {}));
+    return { order_nsu: orderId, transaction_nsu: tx, invoice_slug: "slug-" + tx };
+}
+async function notify(body) {
+    const res = await worker.fetch(new Request("https://worker.test/webhook/infinitepay", { method: "POST", body: JSON.stringify(body) }), env);
+    return res.status;
+}
+const pay = (orderId, extra) => notify(approve(orderId, extra));
+// Transforma um pedido novo em um pedido antigo do Mercado Pago (PIX pendente)
+function asLegacy(path) {
+    const o = read(path);
+    const id = ++nextPaymentId;
+    payments.set(String(id), { id, status: "pending", currency_id: "BRL", transaction_amount: o.total, external_reference: o.orderId });
+    delete store.get(path).fields.provider;
+    store.get(path).fields.mpPaymentId = enc(String(id));
+    return String(id);
+}
+async function runCron() {
+    const waits = [];
+    await worker.scheduled({}, env, { waitUntil: (p) => waits.push(p) });
+    await Promise.all(waits);
 }
 const CPF = "52998224725";
 const customer = { name: "Fulano de Tal", cpf: CPF, matricula: "202012345678", phone: "21999998888" };
@@ -239,26 +288,67 @@ seed(ROOT + "/events/festa/batches/l2", { name: "2º Lote", order: 2, price: 50,
 const batch = (id) => read(ROOT + "/events/festa/batches/" + id);
 
 console.log("Loja (regressão)");
-await test("checkout PIX da loja continua funcionando e o webhook antigo confirma", async () => {
-    const r = await call("POST", "/checkout", "lojista", { customer, payment: { method: "pix" }, items: [{ id: "p1", quantity: 1, deliveryMode: "imediata" }] });
+await test("checkout da loja abre o link da InfinitePay e o aviso confirma", async () => {
+    const r = await call("POST", "/checkout", "lojista", { customer, items: [{ id: "p1", quantity: 1, deliveryMode: "imediata" }] });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     assert.match(r.data.orderId, /^FZ-/);
     assert.equal(r.data.total, 45);
-    const order = read(ROOT + "/orders/" + r.data.orderId);
-    assert.equal(await webhook(order.mpPaymentId, "approved", "/webhook/mercadopago"), 200);
-    assert.equal(read(ROOT + "/orders/" + r.data.orderId).status, "Pago / Confirmado");
+    assert.match(r.data.checkoutUrl, /^https:\/\/checkout\.infinitepay\.io\//);
+    const link = links.get(r.data.orderId);
+    assert.equal(linkAmount(r.data.orderId), 4500);
+    assert.equal(link.options.assured_installments, 0);
+    assert.equal(link.redirect_url, ORIGIN + "/?pedido=" + r.data.orderId);
+    assert.equal(link.webhook_url, "https://worker.test/webhook/infinitepay");
+
+    const path = ROOT + "/orders/" + r.data.orderId;
+    assert.equal(await notify({ order_nsu: r.data.orderId, transaction_nsu: "inventada-123", invoice_slug: "x" }), 400);
+    assert.equal(read(path).status, "Aguardando pagamento", "aviso falso não pode confirmar");
+    assert.equal(await pay(r.data.orderId, { capture_method: "credit_card", installments: 3 }), 200);
+    assert.equal(read(path).status, "Pago / Confirmado");
+    assert.equal(read(path).paymentMethod, "Cartão 3x (InfinitePay)");
     assert.equal(read(ROOT + "/products/p1").immediateStock, 4);
+});
+
+await test("retorno do checkout confirma mesmo sem o aviso; dados ruins são ignorados", async () => {
+    const r = await call("POST", "/checkout", "lojista", { customer, items: [{ id: "p1", quantity: 1 }] });
+    const proof = approve(r.data.orderId);
+    const bad = await call("POST", "/payments/confirm", null, Object.assign({}, proof, { order_nsu: "FZ-NAOEXISTE" }));
+    assert.equal(bad.data.state, "invalid");
+    const ok = await call("POST", "/payments/confirm", null, { order_nsu: proof.order_nsu, transaction_nsu: proof.transaction_nsu, slug: proof.invoice_slug });
+    assert.equal(ok.data.state, "paid");
+    assert.equal(read(ROOT + "/orders/" + r.data.orderId).status, "Pago / Confirmado");
+});
+
+await test("pedido antigo do Mercado Pago ainda é confirmado pelo webhook antigo", async () => {
+    const r = await call("POST", "/checkout", "lojista", { customer, items: [{ id: "p1", quantity: 1 }] });
+    const path = ROOT + "/orders/" + r.data.orderId;
+    assert.equal(await webhook(asLegacy(path), "approved", "/webhook/mercadopago"), 200);
+    assert.equal(read(path).status, "Pago / Confirmado");
+});
+
+await test("sem a chave da InfinitePay, ou com ela fora do ar, nada fica pendurado", async () => {
+    const noKey = Object.assign({}, env, { INFINITEPAY_API_KEY: "" });
+    const items = [{ id: "p1", quantity: 1 }];
+    assert.equal((await call("POST", "/checkout", "lojista3", { customer, items }, noKey)).status, 503);
+    assert.equal((await call("POST", "/api/events/checkout", "u13", { eventId: "festa", quantity: 1, customer }, noKey)).status, 503);
+    linksDown = true;
+    assert.equal((await call("POST", "/checkout", "lojista4", { customer, items })).status, 502);
+    assert.equal((await call("POST", "/api/events/checkout", "u14", { eventId: "festa", quantity: 1, customer })).status, 502);
+    linksDown = false;
+    assert.equal(batch("l1").reservedQuantity, 0);
 });
 
 console.log("Bilheteria");
 let order1, order2;
-await test("reserva trava a vaga e gera PIX de 10 min", async () => {
+await test("reserva trava a vaga e gera link de pagamento de 10 min", async () => {
     const r = await call("POST", "/api/events/checkout", "u1", { eventId: "festa", quantity: 2, kind: "avulso", customer });
     assert.equal(r.status, 200, JSON.stringify(r.data));
     order1 = r.data;
     assert.match(order1.orderId, /^EV-/);
     assert.equal(order1.total, 80);
-    assert.ok(order1.pix.qrCode);
+    assert.ok(order1.checkoutUrl);
+    assert.equal(linkAmount(order1.orderId), 8000);
+    assert.equal(Date.parse(links.get(order1.orderId).options.valid_until), order1.expiresAtMs);
     assert.ok(Math.abs(order1.expiresAtMs - Date.now() - 600000) < 5000);
     assert.equal(batch("l1").reservedQuantity, 2);
     assert.equal(batch("l1").soldQuantity, 0);
@@ -293,7 +383,7 @@ await test("exige login, e-mail verificado, CPF válido e evento publicado", asy
 let portariaKey;
 await test("webhook aprovado emite ingressos assinados (HMAC) e converte reserva em venda", async () => {
     const o = read(ROOT + "/ticketOrders/" + order1.orderId);
-    assert.equal(await webhook(o.mpPaymentId, "approved"), 200);
+    assert.equal(await pay(order1.orderId), 200);
     assert.equal(batch("l1").soldQuantity, 2);
     assert.equal(batch("l1").reservedQuantity, 1);
     assert.equal(read(ROOT + "/ticketOrders/" + order1.orderId).status, "paid");
@@ -314,15 +404,13 @@ await test("webhook aprovado emite ingressos assinados (HMAC) e converte reserva
 });
 
 await test("webhook repetido não duplica a venda", async () => {
-    const o = read(ROOT + "/ticketOrders/" + order1.orderId);
-    assert.equal(await webhook(o.mpPaymentId, "approved"), 200);
+    assert.equal(await pay(order1.orderId), 200);
     assert.equal(batch("l1").soldQuantity, 2);
     assert.equal(batch("l1").reservedQuantity, 1);
 });
 
 await test("lote esgotado com autoTurn vira para o próximo lote", async () => {
-    const o = read(ROOT + "/ticketOrders/" + order2.orderId);
-    assert.equal(await webhook(o.mpPaymentId, "approved"), 200);
+    assert.equal(await pay(order2.orderId), 200);
     assert.equal(batch("l1").soldQuantity, 3);
     assert.equal(batch("l1").reservedQuantity, 0);
     assert.equal(read(ROOT + "/events/festa").activeBatchId, "l2");
@@ -332,35 +420,30 @@ await test("lote esgotado com autoTurn vira para o próximo lote", async () => {
     assert.equal(r.data.order.batchId, "l2");
 });
 
-await test("PIX vencido devolve a vaga ao lote (cron) e cancela os ingressos reservados", async () => {
+await test("reserva vencida devolve a vaga ao lote (cron) e cancela os ingressos reservados", async () => {
     const r = await call("POST", "/api/events/checkout", "u5", { eventId: "festa", quantity: 3, customer });
     assert.equal(r.status, 200);
     const before = batch("l2").reservedQuantity;
     const path = ROOT + "/ticketOrders/" + r.data.orderId;
     const o = read(path);
-    const waits = [];
-    await worker.scheduled({}, env, { waitUntil: (p) => waits.push(p) });
-    await Promise.all(waits);
+    await runCron();
     assert.equal(batch("l2").reservedQuantity, before, "reserva ainda no prazo não pode ser devolvida");
 
     store.get(path).fields.expiresAtMs = enc(Date.now() - 5 * 60000);
-    payments.get(o.mpPaymentId).status = "cancelled";
-    await worker.scheduled({}, env, { waitUntil: (p) => waits.push(p) });
-    await Promise.all(waits);
+    await runCron();
     assert.equal(batch("l2").reservedQuantity, before - 3);
     assert.equal(read(path).status, "expired");
     assert.equal(read(ROOT + "/tickets/" + o.ticketIds[0]).status, "cancelled");
 });
 
-await test("reserva vencida mas PAGA não é devolvida: o ingresso é emitido", async () => {
+await test("pedido antigo vencido mas PAGO no Mercado Pago não é devolvido", async () => {
     const r = await call("POST", "/api/events/checkout", "u6", { eventId: "festa", quantity: 1, customer });
     const path = ROOT + "/ticketOrders/" + r.data.orderId;
     const o = read(path);
+    const mpId = asLegacy(path);
     store.get(path).fields.expiresAtMs = enc(Date.now() - 5 * 60000);
-    payments.get(o.mpPaymentId).status = "approved";
-    const waits = [];
-    await worker.scheduled({}, env, { waitUntil: (p) => waits.push(p) });
-    await Promise.all(waits);
+    payments.get(mpId).status = "approved";
+    await runCron();
     assert.equal(read(path).status, "paid");
     assert.equal(read(ROOT + "/tickets/" + o.ticketIds[0]).status, "valid");
 });
@@ -373,7 +456,7 @@ await test("pagamento que chega depois da vaga devolvida ainda emite e avisa a d
     const st = await call("GET", "/api/events/orders/" + r.data.orderId, "u7");
     assert.equal(st.data.status, "expired");
     const sold = batch("l2").soldQuantity, reserved = batch("l2").reservedQuantity;
-    assert.equal(await webhook(o.mpPaymentId, "approved"), 200);
+    assert.equal(await pay(r.data.orderId), 200);
     assert.equal(read(path).status, "paid");
     assert.match(read(path).adminNote, /prazo/);
     assert.equal(batch("l2").soldQuantity, sold + 1);
@@ -389,7 +472,7 @@ await test("combo: preço do combo, QR de kit separado e baixa no estoque da loj
     assert.equal(r.status, 200, JSON.stringify(r.data));
     assert.equal(r.data.total, 140);
     const o = read(ROOT + "/ticketOrders/" + r.data.orderId);
-    assert.equal(await webhook(o.mpPaymentId, "approved"), 200);
+    assert.equal(await pay(r.data.orderId), 200);
     assert.equal(read(ROOT + "/products/p1").immediateStock, stock - 2);
     const t = read(ROOT + "/tickets/" + o.ticketIds[0]);
     assert.equal(t.isCombo, true);
@@ -410,20 +493,20 @@ await test("sócio paga o preço de sócio", async () => {
 await test("valor divergente vai para análise e não emite ingresso", async () => {
     const r = await call("POST", "/api/events/checkout", "u10", { eventId: "festa", quantity: 1, customer });
     const o = read(ROOT + "/ticketOrders/" + r.data.orderId);
-    payments.get(o.mpPaymentId).transaction_amount = 1;
     const reserved = batch("l3").reservedQuantity;
-    assert.equal(await webhook(o.mpPaymentId, "approved"), 200);
+    assert.equal(await pay(r.data.orderId, { amount: 100 }), 200);
     assert.equal(read(ROOT + "/ticketOrders/" + r.data.orderId).status, "review");
     assert.equal(read(ROOT + "/tickets/" + o.ticketIds[0]).status, "reserved");
     assert.equal(batch("l3").reservedQuantity, reserved - 1);
 });
 
-await test("estorno cancela os ingressos e devolve a contagem", async () => {
+await test("estorno de pedido antigo (Mercado Pago) cancela os ingressos e devolve a contagem", async () => {
     const r = await call("POST", "/api/events/checkout", "u11", { eventId: "festa", quantity: 1, customer });
     const o = read(ROOT + "/ticketOrders/" + r.data.orderId);
-    await webhook(o.mpPaymentId, "approved");
+    const mpId = asLegacy(ROOT + "/ticketOrders/" + r.data.orderId);
+    await webhook(mpId, "approved");
     const sold = batch("l3").soldQuantity;
-    await webhook(o.mpPaymentId, "refunded");
+    await webhook(mpId, "refunded");
     assert.equal(read(ROOT + "/ticketOrders/" + r.data.orderId).status, "refunded");
     assert.equal(read(ROOT + "/tickets/" + o.ticketIds[0]).status, "cancelled");
     assert.equal(read(ROOT + "/tickets/" + o.ticketIds[0]).qrSignature, "");
@@ -443,7 +526,7 @@ await test("concorrência: 12 compras simultâneas em lote de 5 nunca passam do 
     assert.ok(results.every((r) => r.status === 200 || r.status === 409));
 });
 
-await test("uma conta não segura mais de 2 compras aguardando PIX", async () => {
+await test("uma conta não segura mais de 2 compras aguardando pagamento", async () => {
     seed(ROOT + "/events/limite", { title: "Limite", status: "published", startsAt: inDays(4), endsAt: inDays(4.2), activeBatchId: "x" });
     seed(ROOT + "/events/limite/batches/x", { name: "Único", order: 1, price: 10, totalQuantity: 50, soldQuantity: 0, reservedQuantity: 0, autoTurn: false });
     const buy = () => call("POST", "/api/events/checkout", "acumulador", { eventId: "limite", quantity: 1, customer });
@@ -455,19 +538,19 @@ await test("uma conta não segura mais de 2 compras aguardando PIX", async () =>
     assert.equal(third.data.statusDetail, "too_many_open");
     assert.equal(read(ROOT + "/events/limite/batches/x").reservedQuantity, 2);
     // Pagou uma: abre espaço para outra compra
-    assert.equal(await webhook(read(ROOT + "/ticketOrders/" + first.data.orderId).mpPaymentId, "approved"), 200);
+    assert.equal(await pay(first.data.orderId), 200);
     assert.equal((await buy()).status, 200);
 });
 
 await test("última peça paga por duas pessoas: estoque para em zero e a diretoria é avisada", async () => {
     seed(ROOT + "/products/p2", { id: "p2", name: "Tirante", price: 20, status: "disponivel", immediateStock: 1, hasSize: false, isShirt: false, images: [] });
     const items = [{ id: "p2", quantity: 1, deliveryMode: "imediata" }];
-    const a = await call("POST", "/checkout", "loja-a", { customer, payment: { method: "pix" }, items });
-    const b = await call("POST", "/checkout", "loja-b", { customer, payment: { method: "pix" }, items });
+    const a = await call("POST", "/checkout", "loja-a", { customer, items });
+    const b = await call("POST", "/checkout", "loja-b", { customer, items });
     assert.equal(a.status, 200, JSON.stringify(a.data));
     assert.equal(b.status, 200, JSON.stringify(b.data));
-    await webhook(read(ROOT + "/orders/" + a.data.orderId).mpPaymentId, "approved", "/webhook/mercadopago");
-    await webhook(read(ROOT + "/orders/" + b.data.orderId).mpPaymentId, "approved", "/webhook/mercadopago");
+    await pay(a.data.orderId);
+    await pay(b.data.orderId);
     assert.equal(read(ROOT + "/products/p2").immediateStock, 0);
     assert.equal(read(ROOT + "/orders/" + a.data.orderId).adminNote, undefined);
     assert.match(read(ROOT + "/orders/" + b.data.orderId).adminNote, /Estoque insuficiente.*Tirante/);
@@ -477,7 +560,7 @@ await test("última peça paga por duas pessoas: estoque para em zero e a direto
     store.get(ROOT + "/events/limite").fields.activeBatchId = enc("c");
     const c = await call("POST", "/api/events/checkout", "combo-sem-estoque", { eventId: "limite", quantity: 1, kind: "combo", customer });
     assert.equal(c.status, 200, JSON.stringify(c.data));
-    await webhook(read(ROOT + "/ticketOrders/" + c.data.orderId).mpPaymentId, "approved");
+    await pay(c.data.orderId);
     const co = read(ROOT + "/ticketOrders/" + c.data.orderId);
     assert.equal(co.status, "paid");
     assert.match(co.adminNote, /Estoque insuficiente.*Tirante/);
@@ -557,7 +640,7 @@ await test("diretoria cadastra equipe e sócio por e-mail; sem consulta, só pel
 await test("sem TICKET_SECRET_KEY a bilheteria recusa, e a loja segue funcionando", async () => {
     const noKey = Object.assign({}, env, { TICKET_SECRET_KEY: "" });
     assert.equal((await call("POST", "/api/events/checkout", "u12", { eventId: "festa", quantity: 1, customer }, noKey)).status, 503);
-    const r = await call("POST", "/checkout", "lojista2", { customer, payment: { method: "pix" }, items: [{ id: "p1", quantity: 1 }] }, noKey);
+    const r = await call("POST", "/checkout", "lojista2", { customer, items: [{ id: "p1", quantity: 1 }] }, noKey);
     assert.equal(r.status, 200, JSON.stringify(r.data));
 });
 

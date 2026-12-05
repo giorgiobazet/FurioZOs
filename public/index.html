@@ -27,9 +27,6 @@
     <!-- SheetJS (Exportação de Relatório Excel .xlsx) -->
     <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js" integrity="sha384-QCIdq2UMVEoSRhR3ZWZwdz2/pivLowr+eokFMdYyukq7qI26VYRxFa4Nl6FKetmL" crossorigin="anonymous"></script>
 
-    <!-- SDK Oficial Mercado Pago V2 -->
-    <script src="https://sdk.mercadopago.com/js/v2"></script>
-
     <!-- Lenis (rolagem suave com inércia) -->
     <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js" integrity="sha384-B2WBjDzEjJpYvhmi2UyEn7rektqkf5suS6sNoyyrf0EBAwBHdkiXxIlU0V5Ru2ed" crossorigin="anonymous" defer></script>
 
@@ -540,7 +537,7 @@
                     </h2>
                     <p class="max-w-xs text-smoke">
                         <span class="label text-neon">04 — Bilheteria oficial</span><br>
-                        Ingresso direto com a atlética, sem taxa de plataforma. Pagou no PIX, o QR Code cai na sua conta.
+                        Ingresso direto com a atlética, sem taxa de plataforma. Pagamento confirmado, o QR Code cai na sua conta.
                     </p>
                 </div>
                 <div id="events-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-5"></div>
@@ -737,7 +734,7 @@
             <button id="btn-checkout" type="button" class="btn-razor btn-razor--solid w-full">
                 <span>Ir para pagamento</span><span class="arrow">→</span>
             </button>
-            <p class="label text-smoke text-center mt-3"><i class="fa-solid fa-lock mr-1"></i> Pagamento seguro via Mercado Pago</p>
+            <p class="label text-smoke text-center mt-3"><i class="fa-solid fa-lock mr-1"></i> Pagamento seguro via InfinitePay</p>
         </div>
     </div>
 
@@ -746,7 +743,7 @@
         <div class="fz-panel w-full max-w-2xl max-h-[94vh] overflow-y-auto transform scale-95 opacity-0 transition-all duration-150 ease-out" id="checkout-modal-content">
             <div class="bg-coal/95 backdrop-blur px-6 py-5 flex justify-between items-start sticky top-0 z-20 border-b border-ash">
                 <div>
-                    <span class="label text-smoke"><i class="fa-solid fa-shield-halved text-neon mr-1"></i> Mercado Pago • Atlética FurioZOs</span>
+                    <span class="label text-smoke"><i class="fa-solid fa-shield-halved text-neon mr-1"></i> InfinitePay • Atlética FurioZOs</span>
                     <h2 class="font-sport text-4xl font-black uppercase leading-none mt-1">Checkout <span class="text-neon">Seguro</span></h2>
                 </div>
                 <button id="close-checkout" type="button" aria-label="Fechar" class="fz-close shrink-0"><i class="fa-solid fa-xmark"></i></button>
@@ -767,7 +764,7 @@
                             <input type="text" id="checkout-matricula" required inputmode="numeric" maxlength="12" placeholder="202610123456" class="fz-input font-mono">
                         </div>
                         <div>
-                            <label for="checkout-cpf" class="fz-label">CPF do pagador *</label>
+                            <label for="checkout-cpf" class="fz-label">CPF do comprador *</label>
                             <input type="text" id="checkout-cpf" required maxlength="14" placeholder="000.000.000-00" class="fz-input font-mono">
                             <p class="label text-smoke mt-1.5 normal-case tracking-normal">Por segurança, o CPF não fica salvo na sua conta.</p>
                         </div>
@@ -781,85 +778,12 @@
                 <div>
                     <div class="border-b border-ash pb-2 mb-4">
                         <h3 class="font-sport text-2xl font-black uppercase flex items-baseline gap-3">
-                            <span class="label text-neon">02</span> Método de pagamento
+                            <span class="label text-neon">02</span> Pagamento
                         </h3>
                     </div>
-                    <div class="grid grid-cols-2 gap-2 mb-4">
-                        <button type="button" id="tab-pay-pix" onclick="window.selectPaymentMethod('pix')" class="opt-card is-active !py-4">
-                            <span class="opt-check"></span>
-                            <span class="font-sport font-extrabold uppercase text-xl flex items-center gap-2"><i class="fa-brands fa-pix text-teal-400"></i> PIX</span>
-                            <span class="label text-neon block mt-1">Sem taxas extras</span>
-                        </button>
-                        <button type="button" id="tab-pay-card" onclick="window.selectPaymentMethod('card')" class="opt-card !py-4">
-                            <span class="opt-check"></span>
-                            <span class="font-sport font-extrabold uppercase text-xl flex items-center gap-2"><i class="fa-solid fa-credit-card text-neon"></i> Cartão</span>
-                            <span class="label text-smoke block mt-1">Até 12x (c/ acréscimo)</span>
-                        </button>
-                    </div>
-
-                    <!-- Painel PIX -->
-                    <div id="payment-pix-panel" class="border border-teal-400/30 bg-teal-400/[0.04] p-5 text-center space-y-4">
-                        <div class="label text-teal-300 flex items-center justify-center gap-2">
-                            <i class="fa-brands fa-pix"></i> QR Code oficial do Banco Central • Confirmação automática
-                        </div>
-                        <p id="pix-instructions-text" class="text-sm text-smoke max-w-md mx-auto">
-                            Clique em <strong class="text-bone">"Gerar QR Code PIX"</strong> abaixo. Assim que você pagar no aplicativo do seu banco, esta tela confirmará seu pedido automaticamente!
-                        </p>
-
-                        <div id="pix-qrcode-box" class="hidden bg-ink p-5 border border-ash max-w-md mx-auto space-y-4">
-                            <div class="flex items-center justify-between text-xs bg-amber-400/10 text-amber-300 px-3 py-2 border border-amber-400/30 font-bold">
-                                <span id="pix-status-indicator" class="flex items-center gap-2">
-                                    <i class="fa-solid fa-spinner fa-spin"></i> Aguardando pagamento no banco...
-                                </span>
-                                <span id="pix-timer" class="font-mono">Ativo</span>
-                            </div>
-
-                            <img id="pix-qr-img" src="" alt="QR Code Pix" class="w-52 h-52 mx-auto p-3 bg-white border-4 border-neon">
-
-                            <div class="text-left">
-                                <label for="pix-copia-cola" class="fz-label">PIX copia e cola</label>
-                                <div class="flex gap-2">
-                                    <input type="text" id="pix-copia-cola" readonly class="fz-input !text-xs font-mono select-all">
-                                    <button type="button" id="btn-copy-pix" class="bg-neon text-ink px-4 label font-bold shrink-0 hover:bg-bone transition-colors">
-                                        <i class="fa-solid fa-copy mr-1"></i> Copiar
-                                    </button>
-                                </div>
-                            </div>
-
-                            <button type="button" id="btn-verify-pix-now" class="w-full border border-teal-400/60 text-teal-300 hover:bg-teal-400 hover:text-ink py-3 label font-bold transition-colors">
-                                <i class="fa-solid fa-rotate mr-1"></i> Já paguei! Verificar status agora
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Painel Cartão de Crédito -->
-                    <div id="payment-card-panel" class="hidden border border-ash bg-ink/50 p-5 space-y-4">
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div class="sm:col-span-2">
-                                <label for="card-number" class="fz-label">Número do cartão *</label>
-                                <div class="relative">
-                                    <input type="text" id="card-number" inputmode="numeric" maxlength="19" placeholder="0000 0000 0000 0000" class="fz-input font-mono">
-                                    <i class="fa-regular fa-credit-card absolute right-3.5 top-1/2 -translate-y-1/2 text-smoke"></i>
-                                </div>
-                            </div>
-                            <div class="sm:col-span-2">
-                                <label for="card-holder" class="fz-label">Nome impresso no cartão *</label>
-                                <input type="text" id="card-holder" placeholder="COMO NO CARTÃO" class="fz-input uppercase">
-                            </div>
-                            <div>
-                                <label for="card-expiry" class="fz-label">Validade (MM/AA) *</label>
-                                <input type="text" id="card-expiry" inputmode="numeric" maxlength="5" placeholder="08/29" class="fz-input text-center font-mono">
-                            </div>
-                            <div>
-                                <label for="card-cvv" class="fz-label">CVV *</label>
-                                <input type="text" id="card-cvv" inputmode="numeric" maxlength="4" placeholder="123" class="fz-input text-center font-mono">
-                            </div>
-                            <div class="sm:col-span-2">
-                                <label for="card-installments" class="fz-label">Parcelamento (juros da operadora repassados) *</label>
-                                <select id="card-installments" class="fz-input"></select>
-                                <p class="text-[11px] text-smoke mt-1.5">O valor da parcela inclui a taxa de processamento da operadora para que a Atlética receba o valor integral do produto.</p>
-                            </div>
-                        </div>
+                    <div class="border border-ash bg-ink/50 p-5 space-y-2">
+                        <p class="font-sport font-extrabold uppercase text-xl flex items-center gap-2"><i class="fa-solid fa-lock text-neon"></i> PIX ou cartão em até 12x</p>
+                        <p class="text-sm text-smoke">Ao continuar, você vai para a página segura da InfinitePay e volta para o site depois de pagar. No cartão parcelado há acréscimo, mostrado lá antes de confirmar.</p>
                     </div>
                 </div>
 
@@ -870,19 +794,14 @@
                             <span class="label">Subtotal dos produtos</span>
                             <span id="checkout-subtotal-display" class="font-mono font-bold">R$ 0,00</span>
                         </div>
-                        <div id="checkout-fee-row" class="hidden justify-between items-center text-xs font-semibold">
-                            <span class="label">Acréscimo de parcelamento</span>
-                            <span id="checkout-fee-display" class="font-mono font-bold">+ R$ 0,00</span>
-                        </div>
                     </div>
                     <div class="px-6 pt-3 pb-5 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
                         <div>
                             <span class="label block">Total final</span>
                             <span id="checkout-total-display" class="font-sport font-black text-5xl leading-none">R$ 0,00</span>
-                            <span id="checkout-installment-summary" class="block label mt-1">À vista no PIX</span>
                         </div>
                         <button type="submit" id="btn-submit-payment" class="w-full sm:w-auto bg-ink text-neon font-sport font-extrabold uppercase text-xl tracking-wide px-7 py-4 hover:bg-furiozo-dark transition-colors">
-                            Gerar QR Code PIX
+                            Ir para o pagamento
                         </button>
                     </div>
                 </div>
@@ -1021,20 +940,6 @@
     <div id="event-modal" data-lenis-prevent class="ev-overlay fixed inset-0 z-[95] hidden items-center justify-center p-0 md:p-6 bg-[#050b07]/85 backdrop-blur-md">
         <div class="fz-panel w-full max-w-5xl h-full md:h-auto md:max-h-[94vh] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Evento">
             <div id="event-modal-body"></div>
-        </div>
-    </div>
-
-    <!-- PIX do ingresso -->
-    <div id="ticket-pix-modal" data-lenis-prevent class="ev-overlay fixed inset-0 z-[96] hidden items-center justify-center p-3 md:p-6 bg-[#050b07]/90 backdrop-blur-md">
-        <div class="fz-panel w-full max-w-md max-h-[94vh] overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="ticket-pix-title">
-            <div class="px-6 py-5 flex justify-between items-start border-b border-ash">
-                <div>
-                    <span class="label text-smoke"><i class="fa-brands fa-pix text-neon mr-1"></i> PIX • Mercado Pago</span>
-                    <h2 id="ticket-pix-title" class="font-sport text-4xl font-black uppercase leading-none mt-1">Pague em até <span class="text-neon">10 min</span></h2>
-                </div>
-                <button type="button" data-ev-close="ticket-pix-modal" aria-label="Fechar" class="fz-close shrink-0"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <div id="ticket-pix-body" class="p-6 space-y-4"></div>
         </div>
     </div>
 
