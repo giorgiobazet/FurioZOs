@@ -326,6 +326,13 @@ await test("pedido antigo do Mercado Pago ainda é confirmado pelo webhook antig
     assert.equal(read(path).status, "Pago / Confirmado");
 });
 
+await test("abaixo de R$ 1,00 o site avisa o mínimo e não cria pedido", async () => {
+    seed(ROOT + "/products/barato", { id: "barato", name: "Teste", price: 0.1, status: "disponivel", immediateStock: 5, hasSize: false, isShirt: false, images: [] });
+    const r = await call("POST", "/checkout", "lojista5", { customer, items: [{ id: "barato", quantity: 1 }] });
+    assert.equal(r.status, 400);
+    assert.match(r.data.message, /mínimo/);
+});
+
 await test("sem a chave da InfinitePay, ou com ela fora do ar, nada fica pendurado", async () => {
     const noKey = Object.assign({}, env, { INFINITEPAY_API_KEY: "" });
     const items = [{ id: "p1", quantity: 1 }];

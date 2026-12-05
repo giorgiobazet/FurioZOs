@@ -53,6 +53,7 @@ const PRICING_RULES = {
 const SIZES = ["PP", "P", "M", "G", "GG", "XG", "XXG"];
 const MAX_QTY_PER_ITEM = 10;
 const MAX_CART_ITEMS = 20;
+const MIN_PAYMENT = 1; // minimo aceito pela InfinitePay, em reais
 const STORE_LINK_HOURS = 24; // validade do link de pagamento da loja
 const CUSTOM_NAME_REGEX = /^[A-Z0-9ÀÁÂÃÄÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝ .'-]*$/;
 
@@ -203,6 +204,7 @@ async function handleCheckout(request, env, url) {
     subtotal = round2(subtotal);
 
     const total = subtotal;
+    if (total < MIN_PAYMENT) throw new HttpError(400, "O valor mínimo para pagamento é R$ 1,00.");
 
     const orderId = newOrderId();
     const nowIso = new Date().toISOString();
@@ -336,6 +338,8 @@ async function createCheckoutLink(env, opts) {
     });
     const d = res.data || {};
     const link = String(d.url || d.checkout_url || d.link || "");
+    // O nome do campo nao e documentado: registra o que veio se nao reconhecermos
+    if (res.ok && !link) console.error("InfinitePay /links sem URL. Campos: " + Object.keys(d).join(","));
     return res.ok && /^https:\/\/([a-z0-9-]+\.)*infinitepay\.(io|com\.br)\//i.test(link) ? link : null;
 }
 
