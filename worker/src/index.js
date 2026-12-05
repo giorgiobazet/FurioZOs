@@ -34,6 +34,7 @@
  * ============================================================================
  */
 
+import { SHIRT_MODELS, MODEL_LABELS, sizesFor } from "../../public/assets/js/provador.js";
 const MP_API = "https://api.mercadopago.com";
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -581,10 +582,16 @@ function priceItems(rawItems, catalog) {
             if (!variant) throw new HttpError(400, "Escolha o modelo de \"" + product.name + "\" (Linha ou Goleiro).");
         }
 
+        // Modelagem (adulto / baby look); carrinho antigo sem o campo era adulto
+        const hasModels = Object.prototype.hasOwnProperty.call(SHIRT_MODELS, product.id);
+        const fit = hasModels ? String(raw.fit || "adulto") : "";
+        const allowedSizes = hasModels ? sizesFor(product.id, fit) : SIZES;
+        if (!allowedSizes) throw new HttpError(400, "Modelagem inválida para \"" + product.name + "\".");
+
         let size = "Único";
         if (product.hasSize) {
             size = String(raw.size || "");
-            if (SIZES.indexOf(size) === -1) throw new HttpError(400, "Tamanho inválido para \"" + product.name + "\".");
+            if (allowedSizes.indexOf(size) === -1) throw new HttpError(400, "Tamanho inválido para \"" + product.name + "\".");
         }
 
         let customName = "";
@@ -622,6 +629,8 @@ function priceItems(rawItems, catalog) {
             variant: variant ? String(variant.id) : "",
             variantLabel: variant ? String(variant.label || variant.id) : "",
             size: size,
+            fit: fit,
+            fitLabel: hasModels ? MODEL_LABELS[fit] : "",
             customName: customName,
             customNumber: customNumber,
             deliveryMode: deliveryMode,

@@ -515,12 +515,12 @@
                         <div class="space-y-3">
                             <p class="text-sm text-smoke">Pegue uma camisa que veste bem em você, estique numa superfície plana e meça: <b class="text-bone">largura</b> de uma axila à outra e <b class="text-bone">altura</b> do ombro, junto à gola, até a barra.</p>
                             <div class="grid grid-cols-2 gap-2">
-                                <div class="col-span-2"><label for="fit-group" class="fz-label">Modelagem</label><select id="fit-group" class="fz-input"></select></div>
+                                <div class="col-span-2"><label for="fit-group" class="fz-label">Camisa e modelagem</label><select id="fit-group" class="fz-input"></select></div>
                                 <div><label for="fit-width" class="fz-label">Largura (cm)</label><input id="fit-width" type="number" min="20" max="90" inputmode="decimal" class="fz-input" placeholder="52"></div>
                                 <div><label for="fit-height" class="fz-label">Altura (cm)</label><input id="fit-height" type="number" min="30" max="100" inputmode="decimal" class="fz-input" placeholder="73"></div>
                             </div>
                             <div id="fit-result" aria-live="polite" class="text-sm"></div>
-                            <p class="text-xs text-smoke">A loja vende de PP a XXG. Para outros tamanhos, fale com a diretoria. As medidas podem variar até 2 cm. A fábrica só troca por defeito de fabricação.</p>
+                            <p class="text-xs text-smoke">O tamanho infantil não é vendido pelo site; fale com a diretoria. As medidas podem variar até 2 cm. A fábrica só troca por defeito de fabricação.</p>
                         </div>
                         <div class="overflow-x-auto"><table class="w-full text-xs text-center border border-ash"><thead><tr class="bg-coal text-smoke"><th class="py-1.5 font-normal">Tamanho</th><th class="py-1.5 font-normal">Altura</th><th class="py-1.5 font-normal">Largura</th></tr></thead><tbody id="fit-table" class="divide-y divide-ash"></tbody></table></div>
                     </div>
@@ -648,6 +648,10 @@
                     </div>
 
                     <div id="size-selector-container" class="mb-6 hidden">
+                        <div id="fit-picker" class="hidden mb-4">
+                            <span class="fz-label">Modelagem *</span>
+                            <div class="flex flex-wrap gap-2" id="fit-options"></div>
+                        </div>
                         <label class="fz-label"><span class="text-neon">01</span> — Tamanho *</label>
                         <div class="flex flex-wrap gap-2" id="size-options"></div>
                         <p id="size-error" class="text-red-400 text-xs mt-2 hidden font-bold"><i class="fa-solid fa-circle-exclamation mr-1"></i>Por favor, selecione um tamanho.</p>
@@ -1174,6 +1178,9 @@
                         <h3 class="font-sport font-black uppercase text-2xl">Pedidos e personalizações</h3>
                         <span class="text-xs text-smoke">Pronto para conferência de lote e envio para a fábrica</span>
                     </div>
+                    <h4 class="label text-neon mb-2">Resumo para a fábrica (pedidos pagos)</h4>
+                    <div id="admin-factory" class="space-y-3 mb-8"></div>
+                    <h4 class="label text-neon mb-2">Todos os pedidos</h4>
                     <div class="overflow-x-auto border border-ash">
                         <table class="w-full text-left border-collapse text-sm">
                             <thead>

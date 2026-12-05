@@ -3,14 +3,15 @@
 //   node worker/test/eventos.test.mjs
 import assert from "node:assert/strict";
 import { webcrypto as wc } from "node:crypto";
-import { copyFileSync, mkdtempSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // O Worker e um modulo ES em arquivo .js; copia para .mjs so para o Node importar
 const tmpWorker = join(mkdtempSync(join(tmpdir(), "fz-worker-")), "index.mjs");
-copyFileSync(fileURLToPath(new URL("../src/index.js", import.meta.url)), tmpWorker);
+copyFileSync(fileURLToPath(new URL("../../public/assets/js/provador.js", import.meta.url)), join(tmpWorker, "..", "provador.mjs"));
+writeFileSync(tmpWorker, readFileSync(new URL("../src/index.js", import.meta.url), "utf8").replace("../../public/assets/js/provador.js", "./provador.mjs"));
 const worker = (await import(pathToFileURL(tmpWorker).href)).default;
 
 const PROJECT = "test-project";

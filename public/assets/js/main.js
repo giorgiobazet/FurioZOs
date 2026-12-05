@@ -1,7 +1,7 @@
 // public/assets/js/main.js
 // Versao 2 (seguranca): pagamentos e pedidos passam a ser processados pelo
 // Cloudflare Worker. O navegador nunca define precos nem status "pago".
-import { SIZE_CHART, recommendSize } from "./provador.js";
+import { SIZE_CHART, recommendSize, MODEL_LABELS, SHIRT_MODELS, sizesFor, sizeText, groupPaidItems } from "./provador.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
 import {
     getAuth,
@@ -225,6 +225,7 @@ let modalSwiperInstance = null;
 
 let selectedProduct = null;
 let selectedSize = null;
+let selectedFit = null;
 let selectedVariant = null;
 let selectedDeliveryMode = "lote";
 let selectedPaymentMethod = "pix";
@@ -384,6 +385,14 @@ function sortedCatalog() {
     });
 }
 
+function modelsTagHTML(p) {
+    const parts = [];
+    if (SHIRT_MODELS[p.id]) parts.push(Object.keys(SHIRT_MODELS[p.id]).map(function (k) { return MODEL_LABELS[k]; }).join(" / "));
+    const variants = productVariants(p);
+    if (variants.length) parts.push(variants.map(function (v) { return v.label || v.id; }).join(" / "));
+    return parts.map(function (t) { return '<span class="label text-smoke border border-ash px-2 py-1 self-start">' + esc(t) + '</span>'; }).join("");
+}
+
 function renderProducts() {
     const grid = byId("product-grid");
     if (!grid) return;
@@ -460,6 +469,7 @@ function renderProducts() {
                         esc(p.name) +
                     '</h3>' +
                     customTagHTML +
+                    modelsTagHTML(p) +
                     '<div class="flex justify-between items-center mt-2">' +
                         priceAreaHTML +
                         actionBtnHTML +
@@ -678,6 +688,7 @@ window.openProductModal = function (id) {
     }
 
     selectedSize = null;
+    selectedFit = null;
     selectedVariant = null;
     selectedDeliveryMode = "lote";
 
@@ -722,17 +733,14 @@ window.openProductModal = function (id) {
 
     if (selectedProduct.hasSize && sizeContainer && sizeOptions) {
         sizeContainer.classList.remove("hidden");
-        const tamanhos = ["PP", "P", "M", "G", "GG", "XG", "XXG"];
-        const btns = [];
-        for (let i = 0; i < tamanhos.length; i++) {
-            const s = tamanhos[i];
-            btns.push(
-                '<button type="button" data-size="' + s + '" class="size-btn">' +
-                    s +
-                '</button>'
-            );
-        }
-        sizeOptions.innerHTML = btns.join("");
+        // camisa com modelagem so mostra os tamanhos depois da escolha
+        const models = SHIRT_MODELS[selectedProduct.id];
+        byId("fit-picker").classList.toggle("hidden", !models);
+        byId("fit-options").innerHTML = !models ? "" : Object.keys(models).map(function (k) {
+            return '<button type="button" data-fit="' + k + '" class="size-btn !w-auto px-4">' + MODEL_LABELS[k] + '</button>';
+        }).join("");
+        if (models) sizeOptions.innerHTML = '<p class="text-xs text-smoke">Escolha a modelagem para ver os tamanhos.</p>';
+        else renderSizeButtons(["PP", "P", "M", "G", "GG", "XG", "XXG"]);
     } else if (sizeContainer) {
         sizeContainer.classList.add("hidden");
     }
@@ -749,10 +757,29 @@ window.openProductModal = function (id) {
     showModal("product");
 };
 
+function renderSizeButtons(sizes) {
+    byId("size-options").innerHTML = sizes.map(function (s) {
+        return '<button type="button" data-size="' + s + '" class="size-btn">' + s + '</button>';
+    }).join("");
+}
+
+function selectFit(fit) {
+    const sizes = sizesFor(selectedProduct.id, fit);
+    if (!sizes) return;
+    selectedFit = fit;
+    selectedSize = null;
+    document.querySelectorAll("#fit-options [data-fit]").forEach(function (b) {
+        const active = b.dataset.fit === fit;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-pressed", String(active));
+    });
+    renderSizeButtons(sizes);
+}
+
 window.selectSize = function (size, btnElement) {
     selectedSize = size;
     if (byId("size-error")) byId("size-error").classList.add("hidden");
-    const allBtns = document.querySelectorAll(".size-btn");
+    const allBtns = document.querySelectorAll("#size-options .size-btn");
     for (let i = 0; i < allBtns.length; i++) {
         allBtns[i].classList.remove("is-active");
     }
@@ -850,7 +877,7 @@ function updateCartUI() {
                         '<h4 class="font-sport font-black uppercase text-xl text-bone leading-none">' + esc(item.name) + '</h4>' +
                         '<button type="button" data-cart-action="remove" data-cart-id="' + cid + '" class="text-smoke hover:text-red-400 transition-colors" title="Remover"><i class="fa-solid fa-xmark"></i></button>' +
                     '</div>' +
-                    '<p class="label text-smoke mt-1">Tam <strong class="text-bone">' + esc(item.size) + '</strong> • Unit ' + formatPrice(item.price) + '</p>' +
+                    '<p class="label text-smoke mt-1">Tam <strong class="text-bone">' + esc(sizeText(item)) + '</strong> • Unit ' + formatPrice(item.price) + '</p>' +
                     '<div class="flex flex-wrap gap-1 my-2">' + customBadges.join("") + deliveryBadge + '</div>' +
                     '<div class="flex justify-between items-center">' +
                         '<div class="flex items-center border border-ash">' +
@@ -895,7 +922,7 @@ window.addToCart = async function () {
     const nameKey = state.customName ? state.customName : "semnome";
     const numKey = state.customNumber ? state.customNumber : "semnum";
     const variantKey = variantObj ? variantObj.id : "padrao";
-    const uniqueKey = [selectedProduct.id, variantKey, sizeKey, nameKey, numKey, selectedDeliveryMode].join("-");
+    const uniqueKey = [selectedProduct.id, variantKey, selectedFit || "unica", sizeKey, nameKey, numKey, selectedDeliveryMode].join("-");
 
     let foundIndex = -1;
     for (let i = 0; i < cart.length; i++) {
@@ -930,6 +957,8 @@ window.addToCart = async function () {
             price: finalUnitPrice,
             img: (productImgs && productImgs.length > 0) ? productImgs[0] : "assets/img/logo-atletica.jpg",
             size: selectedSize ? selectedSize : "Único",
+            fit: selectedFit || "",
+            fitLabel: selectedFit ? MODEL_LABELS[selectedFit] : "",
             customName: state.customName,
             customNumber: state.customNumber,
             deliveryMode: selectedDeliveryMode,
@@ -1153,6 +1182,7 @@ function buildCheckoutItems() {
             id: item.id,
             variant: item.variant ? item.variant : "",
             size: item.size,
+            fit: item.fit ? item.fit : "",
             customName: item.customName ? item.customName : "",
             customNumber: item.customNumber ? item.customNumber : "",
             deliveryMode: item.deliveryMode === "imediata" ? "imediata" : "lote",
@@ -1226,7 +1256,7 @@ function buildOrderReceiptMessage(order) {
         }
         const modeLabel = item.deliveryMode === "imediata" ? "Pronta Entrega" : "Lote";
         const lineTotal = formatPrice(Number(item.price) * Number(item.quantity));
-        lines.push("• " + item.quantity + "x " + item.name + " (Tam: " + item.size + customInfo + ") [" + modeLabel + "] - " + lineTotal);
+        lines.push("• " + item.quantity + "x " + item.name + " (Tam: " + sizeText(item) + customInfo + ") [" + modeLabel + "] - " + lineTotal);
     }
 
     const txId = order.mpPaymentId ? order.mpPaymentId : "Confirmado";
@@ -1268,7 +1298,7 @@ function showOrderReceiptModal(order) {
         itemRows.push(
             '<div class="flex justify-between items-start py-1.5 border-b border-ash">' +
                 '<div>' +
-                    '<strong class="text-bone">' + Number(item.quantity) + 'x ' + esc(item.name) + ' (Tam: ' + esc(item.size) + ')</strong>' +
+                    '<strong class="text-bone">' + Number(item.quantity) + 'x ' + esc(item.name) + ' (Tam: ' + esc(sizeText(item)) + ')</strong>' +
                     customStr +
                 '</div>' +
                 '<span class="font-bold text-[#ccff00]">' + itemSubtotal + '</span>' +
@@ -1567,7 +1597,7 @@ function renderUserOrdersHistory() {
             const customTag = (it.customName || it.customNumber)
                 ? " [Nome: " + esc(nVal) + " / Nº: " + esc(numVal) + "]"
                 : "";
-            itemLines.push('<div class="text-xs text-bone/80">• <strong>' + Number(it.quantity) + 'x ' + esc(it.name) + '</strong> (Tam: ' + esc(it.size) + ')' + customTag + '</div>');
+            itemLines.push('<div class="text-xs text-bone/80">• <strong>' + Number(it.quantity) + 'x ' + esc(it.name) + '</strong> (Tam: ' + esc(sizeText(it)) + ')' + customTag + '</div>');
         }
 
         const receiptBtn = o.status === ORDER_STATUS.PAID
@@ -1710,6 +1740,8 @@ function renderAdminPanel() {
         prodTbody.innerHTML = prodRows.join("");
     }
 
+    renderFactorySummary();
+
     const ordersTbody = byId("admin-orders-tbody");
     if (ordersTbody) {
         if (ordersList.length === 0) {
@@ -1730,7 +1762,7 @@ function renderAdminPanel() {
                     const customStr = (it.customName || it.customNumber)
                         ? " [Nome: <strong>" + esc(nVal) + "</strong> / Nº: <strong>" + esc(numVal) + "</strong>]"
                         : " [Sem personalização]";
-                    itemSummaries.push('<div class="text-xs mb-1"><strong>' + Number(it.quantity) + 'x ' + esc(it.name) + '</strong> (Tam: ' + esc(it.size) + ')' + customStr + '</div>');
+                    itemSummaries.push('<div class="text-xs mb-1"><strong>' + Number(it.quantity) + 'x ' + esc(it.name) + '</strong> (Tam: ' + esc(sizeText(it)) + ')' + customStr + '</div>');
 
                     if (it.deliveryMode === "imediata") {
                         modeSummaries.push('<span class="inline-block bg-neon text-ink text-[10px] font-black px-2 py-0.5 uppercase">Pronta Entrega</span>');
@@ -1764,6 +1796,26 @@ function renderAdminPanel() {
             ordersTbody.innerHTML = ordRows.join("");
         }
     }
+}
+
+function renderFactorySummary() {
+    const box = byId("admin-factory");
+    if (!box) return;
+    const groups = groupPaidItems(ordersList, ORDER_STATUS.PAID);
+    box.innerHTML = groups.length === 0 ? '<p class="text-sm text-smoke border border-ash p-4">Nenhuma peça paga até o momento.</p>' : groups.map(function (g) {
+        const totals = g.sizeList.map(function (s) {
+            return '<span class="border border-ash px-2 py-1 text-xs">' + esc(s) + ' <b class="text-neon">' + g.sizes[s] + '</b></span>';
+        }).join("");
+        const pieces = g.pieces.map(function (p) {
+            const custom = (p.customName || p.customNumber) ? "Nome: " + (p.customName || "-") + " / Nº: " + (p.customNumber || "-") : "Sem personalização";
+            return '<li class="py-1.5 flex flex-wrap gap-x-3"><b class="text-neon">' + p.qty + 'x ' + esc(p.size) + '</b><span>' + esc(custom) + '</span><span class="text-bone">' + esc(p.buyer) + '</span><span class="text-smoke">#' + esc(p.orderId) + ' • ' + (p.immediate ? "Pronta entrega" : "Lote") + '</span></li>';
+        }).join("");
+        return '<div class="border border-ash p-4 space-y-3">' +
+            '<h4 class="font-sport font-black uppercase text-xl leading-none">' + esc(g.name) + (g.fitLabel ? ' <span class="text-neon">• ' + g.fitLabel + '</span>' : '') + ' <span class="label text-smoke">' + g.total + ' peça(s)</span></h4>' +
+            '<div class="flex flex-wrap gap-2">' + totals + '</div>' +
+            '<details><summary class="cursor-pointer label text-smoke hover:text-neon">Ver quem comprou</summary><ul class="mt-2 text-xs divide-y divide-ash">' + pieces + '</ul></details>' +
+        '</div>';
+    }).join("");
 }
 
 window.saveAdminProduct = async function (productId) {
@@ -1999,6 +2051,11 @@ function bindDelegatedEvents() {
     on("variant-options", "click", function (e) {
         const btn = e.target.closest("[data-variant]");
         if (btn) window.selectVariant(btn.getAttribute("data-variant"), btn);
+    });
+
+    on("fit-options", "click", function (e) {
+        const btn = e.target.closest("[data-fit]");
+        if (btn) selectFit(btn.dataset.fit);
     });
 
     // Tamanhos no modal de produto
@@ -2606,6 +2663,7 @@ function bindAllEvents() {
                 facRow["WhatsApp"] = order.customerPhone ? order.customerPhone : "";
                 facRow["Produto"] = item.name ? item.name : "";
                 facRow["Modelo"] = item.variantLabel ? item.variantLabel : "-";
+                facRow["Modelagem"] = item.fitLabel ? item.fitLabel : "-";
                 facRow["Tamanho"] = item.size ? item.size : "Único";
                 facRow["Nome Personalizado (Costas)"] = item.customName ? item.customName : "SEM NOME";
                 facRow["Número (Costas)"] = item.customNumber ? item.customNumber : "SEM NÚMERO";
