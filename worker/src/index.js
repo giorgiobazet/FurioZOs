@@ -8,19 +8,17 @@
  *   - cria o pedido como "Aguardando pagamento" e so confirma apos o
  *     InfinitePay confirmar (payment_check, com valor conferido);
  *   - baixa o estoque de pronta entrega uma unica vez (idempotente);
- *   - recebe o aviso da InfinitePay (o do Mercado Pago so para pedidos antigos).
+ *   - recebe o aviso da InfinitePay.
  *
  * Rotas:
  *   POST /checkout                -> cria pedido + link de pagamento
  *   GET  /orders/:orderId         -> status do pedido do proprio usuario
  *   POST /webhook/infinitepay     -> aviso de pagamento aprovado
  *   POST /payments/confirm        -> confirmacao na volta do checkout
- *   POST /webhook/mercadopago     -> pedidos antigos do Mercado Pago
  *
  * Bilheteria de eventos (PRD_EVENTOS.md):
  *   POST /api/events/checkout          -> reserva vaga no lote + link de 10 min
  *   GET  /api/events/orders/:orderId   -> status do pedido de ingresso
- *   POST /api/webhooks/mercadopago     -> mesmo webhook (aceita os dois caminhos)
  *   POST /api/tickets/transfer         -> transferencia (offer | accept | cancel)
  *   GET  /api/events/:eventId/portaria-key -> chave do evento para a portaria offline
  *   POST /api/events/courtesy          -> cortesias/VIP (so diretoria)
@@ -29,16 +27,13 @@
  *
  * Variaveis (wrangler.toml ou painel): FIREBASE_PROJECT_ID, APP_ID, ALLOWED_ORIGINS,
  *          TRANSFER_CUTOFF_HOURS, INFINITEPAY_HANDLE
- * Secrets: INFINITEPAY_API_KEY, MP_ACCESS_TOKEN, GCP_SA_CLIENT_EMAIL, GCP_SA_PRIVATE_KEY,
- *          MP_WEBHOOK_SECRET (opcional, recomendado),
+ * Secrets: INFINITEPAY_API_KEY, GCP_SA_CLIENT_EMAIL, GCP_SA_PRIVATE_KEY,
  *          TICKET_SECRET_KEY (assinatura HMAC dos ingressos)
  * Sem dependencias externas: pode ser colado direto no editor do painel.
  * ============================================================================
  */
 
 import { SHIRT_MODELS, MODEL_LABELS, sizesFor, sizeText } from "../../public/assets/js/provador.js";
-// Mercado Pago: so confirma pedidos antigos; as vendas novas vao pela InfinitePay
-const MP_API = "https://api.mercadopago.com";
 const INFINITEPAY_API = "https://api.checkout.infinitepay.io";
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -65,7 +60,6 @@ const STATUS = {
     CANCELLED: "Cancelado",
     REFUNDED: "Estornado"
 };
-const FINAL_STATUSES = [STATUS.PAID, STATUS.REJECTED, STATUS.CANCELLED, STATUS.REFUNDED];
 
 class HttpError extends Error {
     constructor(status, message, detail) {
@@ -87,8 +81,7 @@ export default {
         // tela do PIX consulta o status a cada 10 s, por isso o teto e generoso.
         // Camada 1: binding da Cloudflare (compartilhado na localidade).
         // Camada 2: memoria da instancia (vale mesmo sem o binding).
-        const isInfiniteWebhook = url.pathname === "/webhook/infinitepay";
-        const isWebhookPath = isInfiniteWebhook || url.pathname === "/webhook/mercadopago" || url.pathname === "/api/webhooks/mercadopago";
+        const isWebhookPath = url.pathname === "/webhook/infinitepay";
         // Webhooks tem contador proprio; um 429 faz o gateway reenviar o aviso.
         if (request.method !== "OPTIONS") {
             const ip = request.headers.get("CF-Connecting-IP") || "unknown";
@@ -105,11 +98,8 @@ export default {
         }
 
         try {
-            if (isInfiniteWebhook && request.method === "POST") {
-                return await handleInfiniteWebhook(request, env);
-            }
             if (isWebhookPath && request.method === "POST") {
-                return await handleWebhook(request, env, url);
+                return await handleInfiniteWebhook(request, env);
             }
 
             if (!cors) {
@@ -218,7 +208,6 @@ async function handleCheckout(request, env, url) {
         customerName: customerName,
         customerEmail: user.email,
         customerPhone: customer.phone,
-        customerCpf: maskCpfPartial(customer.cpf),
         customerMatricula: customer.matricula,
         items: items,
         subtotal: subtotal,
@@ -228,6 +217,7 @@ async function handleCheckout(request, env, url) {
         paymentMethod: "InfinitePay",
         provider: "infinitepay",
         status: STATUS.PENDING,
+        // mp*: nomes herdados dos pedidos ja gravados; guardam a transacao do pagamento
         mpPaymentId: "",
         mpStatus: "",
         mpStatusDetail: "",
@@ -280,15 +270,7 @@ async function handleOrderStatus(request, env, orderId) {
         throw new HttpError(404, "Pedido não encontrado.");
     }
 
-    let order = docSnap.data;
-    if (order.provider !== "infinitepay" && order.mpPaymentId && FINAL_STATUSES.indexOf(order.status) === -1) {
-        const mp = await mpFetch(env, "/v1/payments/" + encodeURIComponent(order.mpPaymentId), { method: "GET" });
-        if (mp.ok && mp.data) {
-            const r = await reconcilePayment(env, mp.data);
-            if (r) order = r.order;
-        }
-    }
-
+    const order = docSnap.data;
     return { orderId: orderId, status: order.status, order: publicOrder(order) };
 }
 
@@ -391,86 +373,8 @@ async function handleInfiniteWebhook(request, env) {
 }
 
 // ============================================================================
-// WEBHOOK DO MERCADO PAGO
-// ============================================================================
-async function handleWebhook(request, env, url) {
-    let body = {};
-    try {
-        body = await request.json();
-    } catch (e) {
-        body = {};
-    }
-
-    const type = url.searchParams.get("type") || url.searchParams.get("topic") || body.type || body.topic || "";
-    const dataId = String(url.searchParams.get("data.id") || url.searchParams.get("id") || (body.data && body.data.id) || "");
-
-    if (type !== "payment" || !/^\d{1,20}$/.test(dataId)) {
-        return new Response("ignored", { status: 200 });
-    }
-
-    // Assinatura: valida quando o segredo esta configurado e o cabecalho veio.
-    // Mesmo sem assinatura o processamento e seguro, pois o status e o valor
-    // sao sempre consultados direto na API do Mercado Pago com o seu token.
-    // Com o segredo configurado a assinatura passa a ser obrigatoria.
-    if (env.MP_WEBHOOK_SECRET) {
-        const valid = request.headers.get("x-signature")
-            ? await verifyMpSignature(request, env.MP_WEBHOOK_SECRET, dataId)
-            : false;
-        if (!valid) return new Response("invalid signature", { status: 401 });
-    }
-
-    const mp = await mpFetch(env, "/v1/payments/" + dataId, { method: "GET" });
-    if (!mp.ok || !mp.data) {
-        return new Response("payment unavailable", { status: mp.status === 404 ? 200 : 502 });
-    }
-
-    // Pedidos da loja comecam com FZ-; pedidos de ingresso, com EV-
-    if (/^EV-/.test(String(mp.data.external_reference || ""))) {
-        await reconcileTicketPayment(env, mp.data);
-    } else {
-        await reconcilePayment(env, mp.data);
-    }
-    return new Response("ok", { status: 200 });
-}
-
-async function verifyMpSignature(request, secret, dataId) {
-    const sigHeader = request.headers.get("x-signature") || "";
-    const requestId = request.headers.get("x-request-id") || "";
-    const parts = {};
-    sigHeader.split(",").forEach(function (piece) {
-        const idx = piece.indexOf("=");
-        if (idx > 0) parts[piece.slice(0, idx).trim()] = piece.slice(idx + 1).trim();
-    });
-    if (!parts.ts || !parts.v1) return false;
-
-    let manifest = "id:" + dataId.toLowerCase() + ";";
-    if (requestId) manifest += "request-id:" + requestId + ";";
-    manifest += "ts:" + parts.ts + ";";
-
-    const key = await crypto.subtle.importKey("raw", utf8(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, utf8(manifest)));
-    const hex = Array.from(mac).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
-    return timingSafeEqual(hex, parts.v1.toLowerCase());
-}
-
-// ============================================================================
 // RECONCILIACAO (idempotente e protegida contra concorrencia)
 // ============================================================================
-function mapMpStatus(mpStatus) {
-    switch (mpStatus) {
-        case "approved": return STATUS.PAID;
-        case "pending": return STATUS.PENDING;
-        case "authorized":
-        case "in_process":
-        case "in_mediation": return STATUS.REVIEW;
-        case "rejected": return STATUS.REJECTED;
-        case "cancelled": return STATUS.CANCELLED;
-        case "refunded":
-        case "charged_back": return STATUS.REFUNDED;
-        default: return STATUS.PENDING;
-    }
-}
-
 function canTransition(current, next) {
     if (current === next) return false;
     if (current === STATUS.REFUNDED) return false;
@@ -499,8 +403,8 @@ async function reconcilePayment(env, payment) {
         const amountOk = Math.abs(Number(payment.transaction_amount) - Number(order.total)) < 0.01 &&
             String(payment.currency_id || "BRL") === "BRL";
 
-        let next = mapMpStatus(String(payment.status || ""));
-        if (next === STATUS.PAID && !amountOk) next = STATUS.REVIEW;
+        // So chega aqui pagamento aprovado (confirmado no payment_check)
+        const next = amountOk ? STATUS.PAID : STATUS.REVIEW;
 
         if (!canTransition(order.status, next)) {
             return { order: order, status: order.status };
@@ -598,13 +502,10 @@ function validateCustomer(c) {
     const matricula = String(c.matricula || "").replace(/\D/g, "");
     if (matricula.length !== 12) throw new HttpError(400, "A Matrícula UERJ deve ter exatamente 12 dígitos.");
 
-    const cpf = String(c.cpf || "").replace(/\D/g, "");
-    if (!isValidCpf(cpf)) throw new HttpError(400, "CPF inválido.");
-
     const phone = String(c.phone || "").replace(/\D/g, "");
     if (phone.length < 10 || phone.length > 11) throw new HttpError(400, "WhatsApp inválido. Informe o DDD.");
 
-    return { matricula: matricula, cpf: cpf, phone: formatPhone(phone) };
+    return { matricula: matricula, phone: formatPhone(phone) };
 }
 
 function priceItems(rawItems, catalog) {
@@ -960,27 +861,8 @@ function decodeFields(fields) {
 }
 
 // ============================================================================
-// MERCADO PAGO E UTILITARIOS
+// UTILITARIOS
 // ============================================================================
-async function mpFetch(env, path, init) {
-    init = init || {};
-    const res = await fetch(MP_API + path, {
-        method: init.method || "GET",
-        headers: Object.assign(
-            { Authorization: "Bearer " + env.MP_ACCESS_TOKEN, "Content-Type": "application/json" },
-            init.headers || {}
-        ),
-        body: init.body
-    });
-    let data = null;
-    try {
-        data = await res.json();
-    } catch (e) {
-        data = null;
-    }
-    return { ok: res.ok, status: res.status, data: data };
-}
-
 function corsHeaders(request, env) {
     const origin = request.headers.get("Origin");
     const allowed = String(env.ALLOWED_ORIGINS || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
@@ -1044,6 +926,13 @@ function utf8(s) {
     return new TextEncoder().encode(s);
 }
 
+function timingSafeEqual(a, b) {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+}
+
 function b64urlBytes(bytes) {
     let s = "";
     for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
@@ -1058,13 +947,6 @@ function b64urlDecode(str) {
     let s = String(str).replace(/-/g, "+").replace(/_/g, "/");
     while (s.length % 4) s += "=";
     return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); });
-}
-
-function timingSafeEqual(a, b) {
-    if (a.length !== b.length) return false;
-    let diff = 0;
-    for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-    return diff === 0;
 }
 
 // ============================================================================
@@ -1516,8 +1398,7 @@ async function releaseReservation(env, orderId, newStatus, reason) {
     return false;
 }
 
-// Varre as reservas vencidas. Antes de devolver a vaga confere no Mercado Pago
-// se o PIX nao foi pago (protege contra webhook perdido).
+// Varre as reservas vencidas. Pagamento que chegar depois ainda emite o ingresso.
 async function sweepExpiredReservations(env, filter) {
     const rows = await fsQueryEq(env, dataRoot(env), "ticketOrders", "status", TORDER.RESERVED, 200);
     const now = Date.now();
@@ -1531,13 +1412,6 @@ async function sweepExpiredReservations(env, filter) {
         if (handled++ >= 30) break;
 
         try {
-            if (o.provider !== "infinitepay" && o.mpPaymentId) {
-                const mp = await mpFetch(env, "/v1/payments/" + encodeURIComponent(o.mpPaymentId), { method: "GET" });
-                if (mp.ok && mp.data && String(mp.data.status) === "approved") {
-                    await reconcileTicketPayment(env, mp.data);
-                    continue;
-                }
-            }
             if (await releaseReservation(env, row.id, TORDER.EXPIRED, "pix_expirado")) {
                 freed += Number(o.quantity || 0);
             }
@@ -1558,11 +1432,6 @@ async function handleTicketOrderStatus(request, env, orderId) {
     if (!snap || snap.data.userId !== user.sub) throw new HttpError(404, "Pedido não encontrado.");
 
     if (snap.data.status === TORDER.RESERVED) {
-        if (snap.data.provider !== "infinitepay" && snap.data.mpPaymentId) {
-            const mp = await mpFetch(env, "/v1/payments/" + encodeURIComponent(snap.data.mpPaymentId), { method: "GET" });
-            if (mp.ok && mp.data) await reconcileTicketPayment(env, mp.data);
-            snap = (await fsGet(env, path)) || snap;
-        }
         if (snap.data.status === TORDER.RESERVED && Number(snap.data.expiresAtMs || 0) + RESERVATION_GRACE_MS < Date.now()) {
             await releaseReservation(env, orderId, TORDER.EXPIRED, "pix_expirado");
             snap = (await fsGet(env, path)) || snap;
@@ -1679,33 +1548,6 @@ async function reconcileTicketPayment(env, payment) {
             return { order: Object.assign({}, order, paid) };
         }
 
-        // ---------------- ESTORNADO: cancela os ingressos ----------------
-        if (mpStatus === "refunded" || mpStatus === "charged_back") {
-            if (order.status !== TORDER.PAID) {
-                if (order.status === TORDER.RESERVED) await releaseReservation(env, orderId, TORDER.CANCELLED, mpStatus);
-                return { order: order };
-            }
-            const refunded = Object.assign({}, mpFields, { status: TORDER.REFUNDED });
-            const writes = [
-                wUpdate(env, path, refunded, { updateTime: snap.updateTime }),
-                wUpdate(env, batchPath, { updatedAtISO: nowIso }, { exists: true, increments: { soldQuantity: -qty } })
-            ];
-            for (const tid of order.ticketIds || []) {
-                writes.push(wUpdate(env, ticketDocPath(env, tid), { status: "cancelled", qrSignature: "", kitSignature: "" }, { exists: true }));
-            }
-            if (await fsCommit(env, writes)) return { order: Object.assign({}, order, refunded) };
-            continue;
-        }
-
-        // ---------------- CANCELADO / RECUSADO / EXPIRADO: devolve a vaga ----------------
-        if (mpStatus === "cancelled" || mpStatus === "rejected") {
-            if (order.status === TORDER.RESERVED) {
-                await releaseReservation(env, orderId, mpStatus === "cancelled" ? TORDER.EXPIRED : TORDER.CANCELLED, String(payment.status_detail || mpStatus));
-            }
-            return { order: order };
-        }
-
-        // pending / in_process: nada a fazer ainda
         return { order: order };
     }
 

@@ -222,6 +222,7 @@ service cloud.firestore {
       allow read: if isAdmin() || (registered() && request.auth.uid == recruitId);
       allow delete: if isAdmin();
       allow create: if registered() && request.auth.uid == recruitId
+        && request.auth.token.email_verified == true
         && request.resource.data.keys().hasOnly(['name', 'matricula', 'curso', 'periodo', 'whatsapp', 'email', 'areas', 'details', 'availability', 'motivation', 'status', 'createdAt'])
         && request.resource.data.name is string && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 120
         && request.resource.data.matricula is string && request.resource.data.matricula.size() >= 4 && request.resource.data.matricula.size() <= 20

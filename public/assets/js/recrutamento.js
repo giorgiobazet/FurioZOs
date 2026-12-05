@@ -225,6 +225,17 @@ byId("rc-form").addEventListener("submit", async function (e) {
     const btn = byId("rc-submit");
     btn.disabled = true;
     try {
+        // As regras so aceitam e-mail confirmado: recarrega a conta e renova o token
+        await currentUser.reload();
+        if (!currentUser.emailVerified) {
+            const sent = await sendEmailVerification(currentUser, { url: SITE_URL + "/recrutamento" })
+                .then(function () { return true; }, function () { return false; });
+            fail("Confirme seu e-mail antes de enviar: " + (sent ? "mandamos um link para " : "use o link que já mandamos para ") +
+                currentUser.email + " (veja o spam). Depois volte aqui e clique em Enviar de novo, sem recarregar a página.");
+            btn.disabled = false;
+            return;
+        }
+        await currentUser.getIdToken(true);
         await setDoc(doc(db, "artifacts", APP_ID, "public", "data", "recruits", currentUser.uid), data);
         showOnly("rc-done");
         window.scrollTo({ top: 0, behavior: "smooth" });

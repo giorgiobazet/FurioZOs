@@ -11,9 +11,9 @@ const A = "artifacts/furiozos-app";
 const D = A + "/public/data";
 
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-const token = (uid) => b64({ alg: "none", typ: "JWT" }) + "." + b64({
+const token = (uid, extra) => b64({ alg: "none", typ: "JWT" }) + "." + b64({
     sub: uid, user_id: uid, aud: P, iss: "https://securetoken.google.com/" + P, iat: 0, exp: 9999999999,
-    firebase: { sign_in_provider: "password" }
+    firebase: { sign_in_provider: "password" }, ...extra
 }) + ".";
 const enc = (v) => v === null ? { nullValue: null } : typeof v === "boolean" ? { booleanValue: v }
     : typeof v === "number" ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v })
@@ -96,6 +96,21 @@ await bloqueia("desfazer a entrada", set(D + "/tickets/t1", "porteiro", { status
 await permite("entregar o kit", set(D + "/tickets/t1", "porteiro", { comboRedeemed: true, comboRedeemedBy: "porteiro" }));
 await bloqueia("desfazer a retirada do kit", set(D + "/tickets/t1", "porteiro", { comboRedeemed: false }));
 await bloqueia("reescrever quem entregou o kit", set(D + "/tickets/t1", "porteiro", { comboRedeemedBy: "porteiro2" }));
+
+console.log("Recrutamento");
+const inscricao = { name: "Ana Lima", matricula: "1234", curso: "ADS", whatsapp: "21999998888", areas: ["cheer"], details: {}, status: "novo" };
+async function inscrever(uid, extra) { // createdAt precisa ser a hora do servidor
+    const r = await fetch(BASE + ":commit", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token(uid, extra) },
+        body: JSON.stringify({ writes: [{
+            update: { name: "projects/" + P + "/databases/(default)/documents/" + D + "/recruits/" + uid, fields: fields(inscricao) },
+            updateTransforms: [{ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" }]
+        }] })
+    });
+    return r.status;
+}
+await bloqueia("inscrição sem e-mail confirmado", inscrever("novato"));
+await permite("inscrição com e-mail confirmado", inscrever("novato", { email_verified: true }));
 
 console.log(failed ? "\n" + failed + " falha(s)" : "\nregras ok");
 process.exitCode = failed ? 1 : 0;

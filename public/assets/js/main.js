@@ -194,7 +194,7 @@ let productsCatalog = DEFAULT_PRODUCTS.slice();
 let ordersList = [];
 let currentUser = null;
 let isAdminUser = false;
-let userProfile = { name: "", matricula: "", cpf: "", phone: "" };
+let userProfile = { name: "", matricula: "", phone: "" };
 let cart = [];
 let modalSwiperInstance = null;
 
@@ -1058,7 +1058,7 @@ function buildOrderReceiptMessage(order) {
         "*Transação:* " + txId,
         "*Aluno:* " + order.customerName,
         "*Matrícula UERJ:* " + order.customerMatricula,
-        "*CPF:* " + order.customerCpf,
+        ...(order.customerCpf ? ["*CPF:* " + order.customerCpf] : []), // so pedidos antigos
         "*WhatsApp:* " + order.customerPhone,
         "━━━━━━━━━━━━━━━━━━━━",
         "*ITENS DO PEDIDO:*",
@@ -1338,7 +1338,6 @@ async function loadUserProfileData() {
             userProfile = {
                 name: d.name ? d.name : fallbackName,
                 matricula: d.matricula ? d.matricula : "",
-                cpf: "",
                 phone: d.phone ? d.phone : ""
             };
             // Perfis antigos guardavam o CPF completo: apaga no primeiro acesso
@@ -1350,7 +1349,7 @@ async function loadUserProfileData() {
                 }
             }
         } else {
-            userProfile = { name: fallbackName, matricula: "", cpf: "", phone: "" };
+            userProfile = { name: fallbackName, matricula: "", phone: "" };
         }
     } catch (err) {
         console.warn("Perfil:", err);
@@ -1360,7 +1359,7 @@ async function loadUserProfileData() {
 async function saveUserProfileData() {
     if (!isRegisteredUser() || !db) return;
     const profRef = doc(db, "artifacts", appId, "users", currentUser.uid, "cart", "profile");
-    // O CPF fica so na memoria da pagina (LGPD): nunca e gravado no perfil
+    // CPF nao e guardado (LGPD): deleteField limpa perfis antigos
     await setDoc(profRef, {
         name: userProfile.name || "",
         matricula: userProfile.matricula || "",
@@ -1930,9 +1929,6 @@ function bindDelegatedEvents() {
 function bindAllEvents() {
     bindDelegatedEvents();
 
-    ["checkout-cpf"].forEach(function (id) {
-        on(id, "input", function (e) { e.target.value = maskCPF(e.target.value); });
-    });
     ["checkout-phone", "profile-phone"].forEach(function (id) {
         on(id, "input", function (e) { e.target.value = maskPhone(e.target.value); });
     });
@@ -2071,7 +2067,7 @@ function bindAllEvents() {
                 const userCredential = await createUserWithEmailAndPassword(auth, email, pass);
                 await updateProfile(userCredential.user, { displayName: name });
                 currentUser = userCredential.user;
-                userProfile = { name: name, matricula: matricula.slice(0, 12), cpf: "", phone: "" };
+                userProfile = { name: name, matricula: matricula.slice(0, 12), phone: "" };
                 try {
                     await saveUserProfileData();
                 } catch (profileErr) {
@@ -2108,7 +2104,7 @@ function bindAllEvents() {
     const handleLogout = async function () {
         try {
             if (auth) await signOut(auth);
-            userProfile = { name: "", matricula: "", cpf: "", phone: "" };
+            userProfile = { name: "", matricula: "", phone: "" };
             isAdminUser = false;
             ordersList = [];
             closeModal("admin");
@@ -2143,7 +2139,7 @@ function bindAllEvents() {
             if (name && name !== currentUser.displayName) {
                 await updateProfile(currentUser, { displayName: name });
             }
-            userProfile = { name: name, matricula: matricula, cpf: userProfile.cpf || "", phone: phone };
+            userProfile = { name: name, matricula: matricula, phone: phone };
             await saveUserProfileData();
 
             if (newPass) {
@@ -2229,7 +2225,6 @@ function bindAllEvents() {
         if (byId("checkout-total-display")) byId("checkout-total-display").textContent = subtotalText;
 
         if (userProfile.matricula && byId("checkout-matricula")) byId("checkout-matricula").value = userProfile.matricula;
-        if (userProfile.cpf && byId("checkout-cpf")) byId("checkout-cpf").value = userProfile.cpf;
         if (userProfile.phone && byId("checkout-phone")) byId("checkout-phone").value = userProfile.phone;
 
         closeCartSidebar();
@@ -2246,15 +2241,10 @@ function bindAllEvents() {
         }
 
         const matricula = byId("checkout-matricula") ? byId("checkout-matricula").value.replace(/\D/g, "") : "";
-        const cpf = byId("checkout-cpf") ? byId("checkout-cpf").value.replace(/\D/g, "") : "";
         const phone = byId("checkout-phone") ? byId("checkout-phone").value.trim() : "";
 
         if (matricula.length !== 12) {
             showToast("A Matrícula UERJ deve conter exatamente 12 números (Ex: 202610123456).", "error");
-            return;
-        }
-        if (!isValidCpf(cpf)) {
-            showToast("Digite um CPF válido com 11 dígitos.", "error");
             return;
         }
         if (phone.replace(/\D/g, "").length < 10) {
@@ -2269,7 +2259,6 @@ function bindAllEvents() {
         userProfile = {
             name: fallbackName,
             matricula: matricula,
-            cpf: maskCPF(cpf),
             phone: phone
         };
         try {
@@ -2279,7 +2268,7 @@ function bindAllEvents() {
         }
 
         const btnSubmit = byId("btn-submit-payment");
-        const customerPayload = { name: fallbackName.trim(), matricula: matricula, cpf: cpf, phone: phone };
+        const customerPayload = { name: fallbackName.trim(), matricula: matricula, phone: phone };
         const itemsPayload = buildCheckoutItems();
 
         const resetButton = function () {
@@ -2420,7 +2409,7 @@ async function bootstrapApp() {
             if (currentUser) {
                 await loadUserProfileData();
             } else {
-                userProfile = { name: "", matricula: "", cpf: "", phone: "" };
+                userProfile = { name: "", matricula: "", phone: "" };
             }
             updateAuthUI();
             document.dispatchEvent(new CustomEvent("fz:auth"));

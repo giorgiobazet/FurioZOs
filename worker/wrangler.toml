@@ -36,8 +36,6 @@ crons = ["*/2 * * * *"]
 
 # Secrets (NAO coloque aqui). Cadastre com:
 #   npx wrangler secret put INFINITEPAY_API_KEY   (chave inchk_... da InfinitePay)
-#   npx wrangler secret put MP_ACCESS_TOKEN
 #   npx wrangler secret put GCP_SA_CLIENT_EMAIL
 #   npx wrangler secret put GCP_SA_PRIVATE_KEY
-#   npx wrangler secret put MP_WEBHOOK_SECRET
 #   npx wrangler secret put TICKET_SECRET_KEY   (assinatura dos ingressos; texto aleatorio longo)
