@@ -74,3 +74,9 @@ worker/.wrangler/
 .dev.vars
 .env
 .firebase/
+
+# Segredos locais
+.env.*
+*.pem
+*serviceAccount*.json
+*service-account*.json

@@ -89,10 +89,12 @@ export default {
         // Camada 2: memoria da instancia (vale mesmo sem o binding).
         const isInfiniteWebhook = url.pathname === "/webhook/infinitepay";
         const isWebhookPath = isInfiniteWebhook || url.pathname === "/webhook/mercadopago" || url.pathname === "/api/webhooks/mercadopago";
-        if (request.method !== "OPTIONS" && !isWebhookPath) {
+        // Webhooks tem contador proprio; um 429 faz o gateway reenviar o aviso.
+        if (request.method !== "OPTIONS") {
             const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-            const blocked = !(await bindingAllows(env.IP_LIMITER, "ip:" + ip))
-                || isRateLimited("ip:" + ip, 600, 60 * 1000);
+            const bucket = (isWebhookPath ? "wh:" : "ip:") + ip;
+            const blocked = !(await bindingAllows(env.IP_LIMITER, bucket))
+                || isRateLimited(bucket, 600, 60 * 1000);
             if (blocked) {
                 return json({ message: "Muitas requisições. Aguarde um minuto." }, 429, cors || {});
             }
@@ -308,7 +310,8 @@ async function infiniteFetch(env, path, body) {
             body: JSON.stringify(Object.assign({ handle: env.INFINITEPAY_HANDLE }, body))
         });
         const data = await res.json().catch(function () { return null; });
-        if (!res.ok) console.error("InfinitePay " + path + " " + res.status + ": " + JSON.stringify(data).slice(0, 300));
+        // So o codigo do erro: o corpo pode repetir e-mail ou telefone do comprador
+        if (!res.ok) console.error("InfinitePay " + path + " " + res.status + " " + String((data && data.error) || "").slice(0, 80));
         return { ok: res.ok, data: data };
     } catch (e) {
         console.error("InfinitePay " + path + ":", e && e.message ? e.message : e);
@@ -489,6 +492,7 @@ async function reconcilePayment(env, payment) {
 
         // O pedido so aceita o pagamento que foi criado para ele
         if (order.mpPaymentId && order.mpPaymentId !== String(payment.id)) {
+            await noteExtraPayment(env, path, order, payment);
             return { order: order, status: order.status };
         }
 
@@ -537,6 +541,19 @@ async function reconcilePayment(env, payment) {
     throw new Error("Conflito repetido ao atualizar o pedido " + orderId);
 }
 
+// Outra transacao aprovada num pedido que ja tem pagamento: nao muda o status,
+// so avisa a diretoria (uma vez por transacao) para conferir e estornar.
+async function noteExtraPayment(env, path, order, payment) {
+    const id = String(payment.id);
+    const seen = Array.isArray(order.extraPaymentIds) ? order.extraPaymentIds : [];
+    if (payment.status !== "approved" || seen.indexOf(id) !== -1 || seen.length >= 10) return;
+    const note = "Pagamento extra aprovado (transação " + id + "). Conferir no app de pagamento e estornar se for duplicado.";
+    await fsPatch(env, path, {
+        extraPaymentIds: seen.concat(id),
+        adminNote: (note + (order.adminNote ? " " + order.adminNote : "")).slice(0, 500)
+    });
+}
+
 async function applyImmediateStock(env, items) {
     const perProduct = {};
     for (const it of items) {
@@ -567,6 +584,7 @@ async function safeCancel(env, orderPath, reason) {
 function publicOrder(order) {
     const copy = Object.assign({}, order);
     delete copy.adminNote;
+    delete copy.extraPaymentIds;
     delete copy.stockApplied;
     delete copy.createdAt;
     return copy;
@@ -1266,6 +1284,7 @@ function ticketUnitPrice(batch, kind, isMember) {
 function publicTicketOrder(order) {
     const copy = Object.assign({}, order);
     delete copy.adminNote;
+    delete copy.extraPaymentIds;
     delete copy.createdAt;
     delete copy.stockApplied;
     return copy;
@@ -1567,7 +1586,10 @@ async function reconcileTicketPayment(env, payment) {
         const order = snap.data;
 
         // O pedido so aceita o pagamento que foi criado para ele
-        if (order.mpPaymentId && order.mpPaymentId !== String(payment.id)) return { order: order };
+        if (order.mpPaymentId && order.mpPaymentId !== String(payment.id)) {
+            await noteExtraPayment(env, path, order, payment);
+            return { order: order };
+        }
 
         const nowIso = new Date().toISOString();
         const mpFields = {

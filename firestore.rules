@@ -16,7 +16,7 @@ service cloud.firestore {
     }
 
     // Lista de administradores: cada um so consegue ler o proprio registro
-    match /artifacts/{appId}/admins/{uid} {
+    match /artifacts/furiozos-app/admins/{uid} {
       allow read: if registered() && request.auth.uid == uid;
       allow write: if false;
     }
@@ -35,7 +35,7 @@ service cloud.firestore {
 
     // Carrinho e perfil: somente o dono, e so com o formato que o site grava.
     // Os precos do carrinho sao so exibicao: o Worker recalcula tudo no checkout.
-    match /artifacts/{appId}/users/{userId}/cart/current {
+    match /artifacts/furiozos-app/users/{userId}/cart/current {
       allow read, delete: if registered() && request.auth.uid == userId;
       allow create, update: if registered() && request.auth.uid == userId
         && changesOnly(['items', 'updatedAt'])
@@ -43,7 +43,7 @@ service cloud.firestore {
         && request.resource.data.items.size() <= 50;
     }
 
-    match /artifacts/{appId}/users/{userId}/cart/profile {
+    match /artifacts/furiozos-app/users/{userId}/cart/profile {
       allow read, delete: if registered() && request.auth.uid == userId;
       allow create, update: if registered() && request.auth.uid == userId
         && changesOnly(['name', 'matricula', 'cpf', 'phone', 'updatedAt'])
@@ -54,14 +54,14 @@ service cloud.firestore {
     }
 
     // Qualquer outro documento dentro de cart/ fica bloqueado
-    match /artifacts/{appId}/users/{userId}/cart/{docId} {
+    match /artifacts/furiozos-app/users/{userId}/cart/{docId} {
       allow read: if registered() && request.auth.uid == userId;
       allow write: if false;
     }
 
     // Catalogo: leitura publica, escrita so da diretoria.
     // O estoque de pronta entrega e baixado pelo Worker (conta de servico).
-    match /artifacts/{appId}/public/data/products/{productId} {
+    match /artifacts/furiozos-app/public/data/products/{productId} {
       allow read: if true;
       allow delete: if isAdmin();
       allow create, update: if isAdmin()
@@ -82,7 +82,7 @@ service cloud.firestore {
 
     // Pedidos: criados e confirmados SOMENTE pelo Worker de pagamento.
     // O cliente apenas le os proprios pedidos; a diretoria le todos.
-    match /artifacts/{appId}/public/data/orders/{orderId} {
+    match /artifacts/furiozos-app/public/data/orders/{orderId} {
       allow read: if isAdmin()
         || (registered() && resource.data.userId == request.auth.uid);
       allow create: if false;
@@ -108,7 +108,7 @@ service cloud.firestore {
     }
 
     // Equipe da portaria e socios: a diretoria gerencia; cada um le so o proprio registro
-    match /artifacts/{appId}/staff/{uid} {
+    match /artifacts/furiozos-app/staff/{uid} {
       allow read: if isAdmin() || (registered() && request.auth.uid == uid);
       allow delete: if isAdmin();
       allow create, update: if isAdmin()
@@ -117,7 +117,7 @@ service cloud.firestore {
         && optStr(request.resource.data, 'email', 200);
     }
 
-    match /artifacts/{appId}/members/{uid} {
+    match /artifacts/furiozos-app/members/{uid} {
       allow read: if isAdmin() || (registered() && request.auth.uid == uid);
       allow delete: if isAdmin();
       allow create, update: if isAdmin()
@@ -128,7 +128,7 @@ service cloud.firestore {
     }
 
     // Eventos: o publico so enxerga o que ja foi publicado; rascunho e so da diretoria
-    match /artifacts/{appId}/public/data/events/{eventId} {
+    match /artifacts/furiozos-app/public/data/events/{eventId} {
       allow read: if resource.data.status in ['published', 'paused', 'finished'] || isStaff();
       allow delete: if isAdmin();
       allow create, update: if isAdmin()
@@ -158,7 +158,9 @@ service cloud.firestore {
             && d.autoTurn is bool
             && (!('comboItems' in d) || (d.comboItems is list && d.comboItems.size() <= 10));
         }
-        allow read: if true;
+        // Rascunho nao vaza preco: o publico so le lotes de evento ja publicado
+        allow read: if get(/databases/$(database)/documents/artifacts/furiozos-app/public/data/events/$(eventId)).data.status
+            in ['published', 'paused', 'finished'] || isStaff();
         allow create: if isAdmin() && validBatch(request.resource.data)
           && request.resource.data.soldQuantity == 0
           && request.resource.data.reservedQuantity == 0;
@@ -177,20 +179,38 @@ service cloud.firestore {
 
     // Ingressos: emitidos e assinados SOMENTE pelo Worker. O titular le o proprio;
     // a portaria le todos e so consegue marcar entrada / retirada do kit.
-    match /artifacts/{appId}/public/data/tickets/{ticketId} {
+    // Quem leu o QR pode nao ser quem sincroniza (fila offline no mesmo aparelho),
+    // por isso a assinatura da baixa aceita qualquer pessoa da equipe.
+    function isDoorUid(uid) {
+      return uid == request.auth.uid
+        || exists(/databases/$(database)/documents/artifacts/furiozos-app/staff/$(uid))
+        || exists(/databases/$(database)/documents/artifacts/furiozos-app/admins/$(uid));
+    }
+
+    match /artifacts/furiozos-app/public/data/tickets/{ticketId} {
+      function touched() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
       allow read: if (registered() && resource.data.ownerUid == request.auth.uid) || isStaff();
       allow create, delete: if false;
       allow update: if isStaff()
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'checkedInAt', 'checkedInBy', 'comboRedeemed', 'comboRedeemedAt', 'comboRedeemedBy'])
+        && touched().hasOnly(['status', 'checkedInAt', 'checkedInBy', 'comboRedeemed', 'comboRedeemedAt', 'comboRedeemedBy'])
         && resource.data.status in ['valid', 'used']
+        && request.resource.data.comboRedeemed is bool
+        // Entrada: so de valid para used; depois de registrada nao muda
         && (request.resource.data.status == resource.data.status
-            || (resource.data.status == 'valid' && request.resource.data.status == 'used'))
-        && request.resource.data.comboRedeemed is bool;
+            ? !touched().hasAny(['checkedInAt', 'checkedInBy'])
+            : (resource.data.status == 'valid' && request.resource.data.status == 'used'
+               && isDoorUid(request.resource.data.checkedInBy)))
+        // Kit: a retirada nao pode ser desfeita nem reescrita
+        && (request.resource.data.comboRedeemed == resource.data.comboRedeemed
+            ? !touched().hasAny(['comboRedeemedAt', 'comboRedeemedBy'])
+            : (request.resource.data.comboRedeemed == true
+               && isDoorUid(request.resource.data.comboRedeemedBy)));
     }
 
     // Pedidos de ingresso: criados e confirmados SOMENTE pelo Worker
-    match /artifacts/{appId}/public/data/ticketOrders/{orderId} {
+    match /artifacts/furiozos-app/public/data/ticketOrders/{orderId} {
       allow read: if isAdmin()
         || (registered() && resource.data.userId == request.auth.uid);
       allow write: if false;
@@ -198,7 +218,7 @@ service cloud.firestore {
 
     // Recrutamento: so quem esta logado envia UMA inscricao (o ID e o UID da conta,
     // entao nao da para sobrescrever); so a diretoria le todas, avalia e apaga.
-    match /artifacts/{appId}/public/data/recruits/{recruitId} {
+    match /artifacts/furiozos-app/public/data/recruits/{recruitId} {
       allow read: if isAdmin() || (registered() && request.auth.uid == recruitId);
       allow delete: if isAdmin();
       allow create: if registered() && request.auth.uid == recruitId

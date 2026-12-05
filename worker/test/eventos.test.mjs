@@ -333,6 +333,38 @@ await test("abaixo de R$ 1,00 o site avisa o mínimo e não cria pedido", async 
     assert.match(r.data.message, /mínimo/);
 });
 
+await test("segundo pagamento do mesmo pedido avisa a diretoria uma vez e não muda o status", async () => {
+    const r = await call("POST", "/checkout", "duplo", { customer, items: [{ id: "p1", quantity: 1 }] });
+    const path = ROOT + "/orders/" + r.data.orderId;
+    await pay(r.data.orderId);
+    assert.equal(read(path).adminNote, undefined);
+    const extra = approve(r.data.orderId);
+    assert.equal(await notify(extra), 200);
+    assert.equal(await notify(extra), 200);
+    assert.equal(read(path).status, "Pago / Confirmado");
+    assert.equal(read(path).extraPaymentIds.length, 1);
+    assert.equal(read(path).adminNote.split("Pagamento extra").length, 2);
+    const st = await call("GET", "/orders/" + r.data.orderId, "duplo");
+    assert.equal(st.data.order.extraPaymentIds, undefined);
+
+    const t = await call("POST", "/api/events/checkout", "duplo", { eventId: "festa", quantity: 1, customer });
+    const tPath = ROOT + "/ticketOrders/" + t.data.orderId;
+    await pay(t.data.orderId);
+    await pay(t.data.orderId);
+    assert.match(read(tPath).adminNote, /Pagamento extra/);
+    // devolve o lote ao estado inicial para os testes seguintes
+    store.get(ROOT + "/events/festa/batches/l1").fields.soldQuantity = enc(0);
+});
+
+await test("webhook também tem limite de requisições", async () => {
+    let last = 200;
+    for (let i = 0; i < 601; i++) {
+        const res = await worker.fetch(new Request("https://worker.test/webhook/infinitepay", { method: "POST", body: "{}", headers: { "CF-Connecting-IP": "9.9.9.9" } }), env);
+        last = res.status;
+    }
+    assert.equal(last, 429);
+});
+
 await test("sem a chave da InfinitePay, ou com ela fora do ar, nada fica pendurado", async () => {
     const noKey = Object.assign({}, env, { INFINITEPAY_API_KEY: "" });
     const items = [{ id: "p1", quantity: 1 }];
