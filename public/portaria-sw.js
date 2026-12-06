@@ -10,6 +10,8 @@ const SHELL = [
     "/assets/css/style.css",
     "/assets/js/tailwind-config.js",
     "/assets/js/fz-config.js",
+    "/assets/js/appcheck.js",
+    "https://www.gstatic.com/firebasejs/11.6.1/firebase-app-check.js",
     "/assets/js/portaria.js",
     "/assets/img/logo-atletica.jpg"
 ];

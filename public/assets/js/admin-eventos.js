@@ -3,6 +3,7 @@
 // cortesias, equipe da portaria e socios (PRD_EVENTOS.md, item 4.4).
 // As regras do Firestore garantem que so administradores leem e gravam aqui.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { startAppCheck } from "./appcheck.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import {
     getFirestore, collection, doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc,
@@ -11,6 +12,7 @@ import {
 import { APP_ID, SITE_URL, firebaseConfig, esc, money, toDate, pad2, shortDateTime, callWorker } from "./fz-config.js";
 
 const app = initializeApp(firebaseConfig);
+startAppCheck(app);
 const auth = getAuth(app);
 const db = getFirestore(app);
 auth.languageCode = "pt-BR";

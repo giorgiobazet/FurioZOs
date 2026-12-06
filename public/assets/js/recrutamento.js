@@ -1,6 +1,7 @@
 // Formulario publico de recrutamento. Grava em recruits/{matricula}; as regras do
 // Firestore deixam so a diretoria ler e impedem sobrescrever uma inscricao.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { startAppCheck } from "./appcheck.js";
 import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 import {
     getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
@@ -9,6 +10,7 @@ import {
 import { APP_ID, SITE_URL, firebaseConfig, esc, RECRUIT_AREAS } from "./fz-config.js";
 
 const fbApp = initializeApp(firebaseConfig);
+startAppCheck(fbApp);
 const db = getFirestore(fbApp);
 const auth = getAuth(fbApp);
 auth.languageCode = "pt-BR";

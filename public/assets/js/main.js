@@ -3,6 +3,7 @@
 // Cloudflare Worker. O navegador nunca define precos nem status "pago".
 import { SIZE_CHART, recommendSize, MODEL_LABELS, SHIRT_MODELS, sizesFor, sizeText, groupPaidItems } from "./provador.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { startAppCheck } from "./appcheck.js";
 import {
     getAuth,
     onAuthStateChanged,
@@ -82,6 +83,7 @@ let auth = null;
 
 try {
     app = initializeApp(firebaseConfig);
+    startAppCheck(app);
     db = getFirestore(app);
     auth = getAuth(app);
     auth.languageCode = "pt-BR"; // e-mails do Firebase (verificacao, senha) em portugues

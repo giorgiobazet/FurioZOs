@@ -1,10 +1,12 @@
 // Painel da Diretoria: inscritos do recrutamento. Leitura e avaliacao so de admin (regras do Firestore).
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { startAppCheck } from "./appcheck.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import { getFirestore, collection, doc, getDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 import { APP_ID, firebaseConfig, esc, toDate, shortDateTime, RECRUIT_AREAS, RECRUIT_STATUS } from "./fz-config.js";
 
 const app = initializeApp(firebaseConfig);
+startAppCheck(app);
 const auth = getAuth(app);
 const db = getFirestore(app);
 auth.languageCode = "pt-BR";

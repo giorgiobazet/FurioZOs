@@ -10,6 +10,7 @@
 //     que houver conexao. Se dois aparelhos liberarem o mesmo ingresso sem
 //     rede, o segundo vira um "conflito" visivel na aba Registro.
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { startAppCheck } from "./appcheck.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import {
     getFirestore, collection, doc, getDoc, getDocs, onSnapshot, query, where,
@@ -18,6 +19,7 @@ import {
 import { APP_ID, firebaseConfig, esc, toDate, pad2, shortDateTime, callWorker } from "./fz-config.js";
 
 const app = initializeApp(firebaseConfig);
+startAppCheck(app);
 const auth = getAuth(app);
 const db = getFirestore(app);
 auth.languageCode = "pt-BR";
